@@ -45,7 +45,9 @@ try {
     { name: 'Chat Outsider', email: `${tag}-outsider@example.test` }
   ]);
   session = await Session.create({
-    sport: 'Pickleball', date: '2030-10-01', time: '22:00', startsAt: new Date('2030-10-01T22:00:00.000Z'),
+    // Keep this fixture in the future so the test remains valid once the
+    // post-session chat retention rule is enabled.
+    sport: 'Pickleball', date: '2035-10-01', time: '22:00', startsAt: new Date('2035-10-01T22:00:00.000Z'),
     location: 'Integration court', locationPoint: { type: 'Point', coordinates: [-86, 40] },
     host: users[0]._id, participants: [users[0]._id, users[1]._id], maxParticipants: 4, status: 'upcoming'
   });
