@@ -830,6 +830,9 @@ function formatSessionInput(input) {
 
   const visibility = input.visibility || 'PUBLIC';
   if (!VISIBILITIES.includes(visibility)) throw new Error('Choose who can see this session');
+  if (visibility === 'STUDENT_ONLY' && input.hostUniversityEmailVerified !== true) {
+    throw new Error('Verify a university email before creating a student-only session');
+  }
   if (input.inviteeIds?.length && visibility !== 'INVITE_ONLY') {
     throw new Error('Invites are only used for invite-only sessions');
   }
@@ -1424,7 +1427,7 @@ const resolvers = {
     createSession: async (_, { input }, context) => {
       const host = requireUser(context);
       assertNotInCooldown(host);
-      const fields = formatSessionInput(input);
+      const fields = formatSessionInput({ ...input, hostUniversityEmailVerified: host.universityEmailVerified });
       const invitees = await cleanInvitees(input.inviteeIds, host);
       const session = await Session.create({
         ...fields,
