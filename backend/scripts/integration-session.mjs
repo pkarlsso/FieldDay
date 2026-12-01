@@ -19,6 +19,7 @@ let guest;
 let overflowGuest;
 let volumeHosts = [];
 let distantDiscoveryHost;
+let filteredDiscoveryHost;
 const sessionIds = [];
 
 async function graphql(query, variables, user) {
@@ -42,7 +43,7 @@ async function expectGraphqlError(query, variables, user, expectedMessage) {
 const CREATE = 'mutation($input:CreateSessionInput!){createSession(input:$input){id startsAt location locationPoint{coordinates} skillLevel maxParticipants host{id} participants{id}}}';
 const JOIN = 'mutation($sessionId:ID!){joinSession(sessionId:$sessionId){participants{id}}}';
 const LEAVE = 'mutation($sessionId:ID!){leaveSession(sessionId:$sessionId){participants{id}}}';
-const DISCOVER = 'query($filter:SessionDiscoveryFilterInput){getSessions(status:"upcoming",filter:$filter){id}}';
+const DISCOVER = 'query($filter:SessionDiscoveryFilterInput){getSessions(status:"upcoming",filter:$filter){id sport skillLevel}}';
 const input = (overrides = {}) => ({
   sport: 'Pickleball',
   startsAt: startsAtIso,
@@ -73,6 +74,12 @@ try {
     socialRating: 4.5
   });
   tokens.set(distantDiscoveryHost, await createAuthSession(distantDiscoveryHost._id));
+  filteredDiscoveryHost = await User.create({
+    name: 'Filtered Discovery Host',
+    email: `${tag}-filtered-discovery-host@example.test`,
+    socialRating: 4.5
+  });
+  tokens.set(filteredDiscoveryHost, await createAuthSession(filteredDiscoveryHost._id));
 
   await expectGraphqlError(CREATE, { input: input() }, null, 'must be signed in');
   const { sport: _sport, ...withoutSport } = input();
@@ -148,6 +155,17 @@ try {
   }, distantDiscoveryHost);
   sessionIds.push(distantSession.createSession.id);
 
+  const advancedBasketballSession = await graphql(CREATE, {
+    input: input({
+      sport: 'Basketball',
+      startsAt: new Date(startsAt.getTime() + 2 * 60 * 60 * 1000).toISOString(),
+      location: 'Advanced basketball filter venue',
+      locationPoint: { longitude: -86.9147, latitude: 40.4259 },
+      skillLevel: 3
+    })
+  }, filteredDiscoveryHost);
+  sessionIds.push(advancedBasketballSession.createSession.id);
+
   const discoveryStart = performance.now();
   const discovered = await graphql(DISCOVER, {
     filter: {
@@ -163,6 +181,21 @@ try {
   if (discoveredIds.has(distantSession.createSession.id)) {
     throw new Error('a session outside the ten-mile discovery radius was returned');
   }
+
+  const basketballOnly = await graphql(DISCOVER, {
+    filter: { sports: ['Basketball'] }
+  });
+  if (!basketballOnly.getSessions.length || basketballOnly.getSessions.some((session) => session.sport !== 'Basketball')) {
+    throw new Error('sport filtering returned a non-Basketball session or no Basketball sessions');
+  }
+
+  const advancedBasketballOnly = await graphql(DISCOVER, {
+    filter: { sports: ['Basketball'], minSkillLevel: 4.5, maxSkillLevel: 5 }
+  });
+  if (!advancedBasketballOnly.getSessions.some((session) => session.id === advancedBasketballSession.createSession.id)
+    || advancedBasketballOnly.getSessions.some((session) => session.sport !== 'Basketball' || session.skillLevel !== 3)) {
+    throw new Error('sport and skill filtering did not return only the advanced Basketball session');
+  }
   if (discoveryDurationMs > 3_000) {
     throw new Error(`50-session discovery took ${discoveryDurationMs.toFixed(1)} ms, exceeding 3 seconds`);
   }
@@ -173,7 +206,7 @@ try {
     await SessionRegistration.deleteMany({ session: { $in: sessionIds } });
     await Session.deleteMany({ _id: { $in: sessionIds } });
   }
-  const userIds = [host?._id, guest?._id, overflowGuest?._id, distantDiscoveryHost?._id, ...volumeHosts.map((user) => user._id)].filter(Boolean);
+  const userIds = [host?._id, guest?._id, overflowGuest?._id, distantDiscoveryHost?._id, filteredDiscoveryHost?._id, ...volumeHosts.map((user) => user._id)].filter(Boolean);
   if (userIds.length) {
     await AuthSession.deleteMany({ user: { $in: userIds } });
     await User.deleteMany({ _id: { $in: userIds } });
