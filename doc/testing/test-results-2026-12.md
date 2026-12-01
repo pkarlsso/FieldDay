@@ -47,6 +47,8 @@ is intentionally stacked on #469, so GitHub currently shows only the
 branch-appropriate security checks until #469 merges and #470 is retargeted
 to `dev`; it must receive the full CI workflow then.
 
+The simulated student-evidence contract in [PR #479](https://github.com/pkarlsso/FieldDay/pull/479) was also run locally from locked dependencies with `npm run test:unit`, `npm run check:backend`, and `npm run lint`. Result: 51 unit tests passed; backend validation passed; lint had no errors and the same three pre-existing `logger.cjs` warnings. Its simulated reader plus mocked verified-university-email state confirms that a mismatch is held for review and raw image/ID values are not returned by the helper. This is **not** a live OCR or student-identity verification result.
+
 ## Native launch smoke test
 
 On 2026-12-01, the chat-media branch built successfully with
