@@ -17,7 +17,8 @@ const tokens = new Map();
 let host;
 let guest;
 let overflowGuest;
-let sessionId;
+let volumeHosts = [];
+const sessionIds = [];
 
 async function graphql(query, variables, user) {
   const headers = { 'content-type': 'application/json' };
@@ -40,6 +41,7 @@ async function expectGraphqlError(query, variables, user, expectedMessage) {
 const CREATE = 'mutation($input:CreateSessionInput!){createSession(input:$input){id startsAt location locationPoint{coordinates} skillLevel maxParticipants host{id} participants{id}}}';
 const JOIN = 'mutation($sessionId:ID!){joinSession(sessionId:$sessionId){participants{id}}}';
 const LEAVE = 'mutation($sessionId:ID!){leaveSession(sessionId:$sessionId){participants{id}}}';
+const DISCOVER = 'query($filter:SessionDiscoveryFilterInput){getSessions(status:"upcoming",filter:$filter){id}}';
 const input = (overrides = {}) => ({
   sport: 'Pickleball',
   startsAt: startsAtIso,
@@ -58,6 +60,12 @@ try {
     { name: 'Integration Overflow Guest', email: `${tag}-overflow@example.test`, socialRating: 4.5 }
   ]);
   for (const user of [host, guest, overflowGuest]) tokens.set(user, await createAuthSession(user._id));
+  volumeHosts = await User.create(Array.from({ length: 10 }, (_, index) => ({
+    name: `Discovery Host ${index + 1}`,
+    email: `${tag}-discovery-host-${index + 1}@example.test`,
+    socialRating: 4.5
+  })));
+  for (const user of volumeHosts) tokens.set(user, await createAuthSession(user._id));
 
   await expectGraphqlError(CREATE, { input: input() }, null, 'must be signed in');
   const { sport: _sport, ...withoutSport } = input();
@@ -77,7 +85,8 @@ try {
   if (await Session.countDocuments({ host: host._id }) !== 0) throw new Error('invalid session input was persisted');
 
   const created = await graphql(CREATE, { input: input() }, host);
-  sessionId = created.createSession.id;
+  const sessionId = created.createSession.id;
+  sessionIds.push(sessionId);
   if (created.createSession.host.id !== String(host._id)) throw new Error('host was not taken from the token');
   if (created.createSession.participants.length !== 1) throw new Error('host was not added');
   if (created.createSession.startsAt !== startsAtIso) throw new Error('timestamp was not returned as ISO');
@@ -99,13 +108,51 @@ try {
   const rejoined = await graphql(JOIN, { sessionId }, overflowGuest);
   if (rejoined.joinSession.participants.length !== 2) throw new Error('the freed spot could not be taken');
 
-  console.log('Integration session test passed: create -> join -> leave over HTTP with bearer tokens');
-} finally {
-  if (sessionId) {
-    await SessionRegistration.deleteMany({ session: sessionId });
-    await Session.deleteOne({ _id: sessionId });
+  const sports = ['Basketball', 'Soccer', 'Tennis', 'Volleyball', 'Pickleball'];
+  const expectedDiscoveryIds = new Set();
+  for (let index = 0; index < 50; index += 1) {
+    const row = Math.floor(index / 10);
+    const column = index % 10;
+    // Five creations per host intentionally stays inside the rolling registration rule.
+    const volumeHost = volumeHosts[Math.floor(index / 5)];
+    const volumeSession = await graphql(CREATE, {
+      input: input({
+        sport: sports[index % sports.length],
+        startsAt: new Date(startsAt.getTime() + (index + 1) * 60_000).toISOString(),
+        location: `Discovery validation venue ${index + 1}`,
+        locationPoint: {
+          longitude: -86.9147 + (column - 4.5) * 0.002,
+          latitude: 40.4259 + (row - 2) * 0.002
+        }
+      })
+    }, volumeHost);
+    sessionIds.push(volumeSession.createSession.id);
+    expectedDiscoveryIds.add(volumeSession.createSession.id);
   }
-  const userIds = [host?._id, guest?._id, overflowGuest?._id].filter(Boolean);
+
+  const discoveryStart = performance.now();
+  const discovered = await graphql(DISCOVER, {
+    filter: {
+      origin: { longitude: -86.9147, latitude: 40.4259 },
+      maxDistanceMiles: 10
+    }
+  });
+  const discoveryDurationMs = performance.now() - discoveryStart;
+  const discoveredIds = new Set(discovered.getSessions.map((session) => session.id));
+  for (const expectedId of expectedDiscoveryIds) {
+    if (!discoveredIds.has(expectedId)) throw new Error(`created session ${expectedId} was absent from discovery`);
+  }
+  if (discoveryDurationMs > 3_000) {
+    throw new Error(`50-session discovery took ${discoveryDurationMs.toFixed(1)} ms, exceeding 3 seconds`);
+  }
+
+  console.log(`Integration session test passed: create -> join -> leave and 50-session discovery in ${discoveryDurationMs.toFixed(1)} ms`);
+} finally {
+  if (sessionIds.length) {
+    await SessionRegistration.deleteMany({ session: { $in: sessionIds } });
+    await Session.deleteMany({ _id: { $in: sessionIds } });
+  }
+  const userIds = [host?._id, guest?._id, overflowGuest?._id, ...volumeHosts.map((user) => user._id)].filter(Boolean);
   if (userIds.length) {
     await AuthSession.deleteMany({ user: { $in: userIds } });
     await User.deleteMany({ _id: { $in: userIds } });
