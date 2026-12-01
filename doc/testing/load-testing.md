@@ -28,5 +28,8 @@ run leaves no application records behind.
    with the date, commit, environment, virtual-user settings, p95, error rate,
    and pass/fail result. Link that evidence from the verification inventory.
 
+A [local script smoke result](evidence/2026-12-01-k6-local-smoke.md) verifies
+the runner mechanics only. It is not a staging or production load result.
+
 Do not run this script against production. A production release needs its own
 change approval, monitoring plan, and traffic limit.
