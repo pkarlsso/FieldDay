@@ -8,6 +8,7 @@ const QUERY = `
     me {
       id name bio hometown profilePicture socialRating totalRatings cooldownUntil
       universityEmail universityEmailVerified universityEmailVerifiedAt
+      studentVerificationStatus studentVerificationVerifiedAt
       profileComplete profileSetupMissing
       sportSkills { sport skillLevel }
       availability { day periods }

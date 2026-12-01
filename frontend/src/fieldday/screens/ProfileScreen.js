@@ -1,6 +1,8 @@
 import { ActivityIndicator, Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Avatar, Card, HeaderActionRow, IconButton, NotificationButton, PrimaryButton, ScreenHeader, SportIcon, Stat } from '../components/ui';
 import { colors } from '../theme';
 import { useCurrentUserWithReload } from '../useCurrentUser';
@@ -14,6 +16,7 @@ export default function ProfileScreen({ navigation }) {
   const [universityCode, setUniversityCode] = useState('');
   const [universityCodeSent, setUniversityCodeSent] = useState(false);
   const [universityBusy, setUniversityBusy] = useState(false);
+  const [studentEvidenceBusy, setStudentEvidenceBusy] = useState(false);
 
   const handleLogout = async () => {
     await endSession();
@@ -67,6 +70,40 @@ export default function ProfileScreen({ navigation }) {
       Alert.alert('Could not verify code', error.message);
     } finally {
       setUniversityBusy(false);
+    }
+  };
+
+  const chooseStudentId = async () => {
+    setStudentEvidenceBusy(true);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) throw new Error('Allow photo access to choose a student-ID image.');
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.8,
+        base64: true,
+        selectionLimit: 1
+      });
+      if (picked.canceled) return;
+      const asset = picked.assets[0];
+      if (!asset?.uri) throw new Error('Could not read that image. Try a different student-card image.');
+      // iPhones commonly return HEIC. Re-encoding to JPEG also gives the
+      // backend a single, validated input type without retaining the source.
+      const image = await ImageManipulator.manipulate(asset.uri).renderAsync();
+      const encoded = await image.saveAsync({ compress: 0.82, format: SaveFormat.JPEG, base64: true });
+      if (!encoded.base64) throw new Error('Could not prepare that image. Try a clearer student-card image.');
+      const data = await graphql(`
+        mutation SubmitStudentIdVerification($image: String!, $consent: Boolean!) {
+          submitStudentIdVerification(image: $image, consent: $consent) { success status message }
+        }
+      `, { image: `data:image/jpeg;base64,${encoded.base64}`, consent: true });
+      const result = data.submitStudentIdVerification;
+      reloadUser();
+      Alert.alert(result.success ? 'Student status confirmed' : 'Student-ID scan needs review', result.message);
+    } catch (error) {
+      Alert.alert('Could not read that student ID', error.message);
+    } finally {
+      setStudentEvidenceBusy(false);
     }
   };
 
@@ -191,6 +228,35 @@ export default function ProfileScreen({ navigation }) {
             </>
           )}
         </Card>
+
+        {user.universityEmailVerified ? (
+          <Card style={{ gap: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name={user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED' ? 'shield-checkmark' : 'card-outline'} size={22} color={colors.purple} />
+              <Text style={{ color: colors.ink, fontSize: 20, fontWeight: '900' }}>Student status</Text>
+            </View>
+            {user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED' ? (
+              <Text style={{ color: colors.text, lineHeight: 20 }}>
+                Your university inbox and student-card name matched. FieldDay stored this result and its timestamp, not your card image or its text.
+              </Text>
+            ) : (
+              <>
+                <Text style={{ color: colors.muted, lineHeight: 20 }}>
+                  Choose a clear image of your student card. FieldDay reads it in memory, compares your full profile name, and immediately discards the image and recognized text. We keep only the result.
+                </Text>
+                <Text style={{ color: colors.muted, lineHeight: 20 }}>
+                  This is a lightweight student check for FieldDay—not government-ID authentication or proof of current enrollment.
+                </Text>
+                <PrimaryButton
+                  label={studentEvidenceBusy ? 'Reading student ID…' : 'I consent — choose student ID'}
+                  icon="card-outline"
+                  disabled={studentEvidenceBusy}
+                  onPress={chooseStudentId}
+                />
+              </>
+            )}
+          </Card>
+        ) : null}
 
         <Card>
           <Text style={{ color: colors.ink, fontSize: 20, fontWeight: '900', marginBottom: 12 }}>Sports preferences</Text>
