@@ -3,6 +3,8 @@ import Media from '../models/Media.js';
 // The app uploads a 256px square JPEG, which is well under this.
 const MAX_IMAGE_BYTES = 150 * 1024;
 const MAX_CHAT_IMAGE_BYTES = 1024 * 1024;
+// Student cards need enough resolution for OCR, but they are never persisted.
+const MAX_STUDENT_ID_BYTES = 4 * 1024 * 1024;
 const UNSAVED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 const DATA_URI_PATTERN = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -49,6 +51,10 @@ async function storeChatImage(ownerId, dataUri) {
     // A message that never gets sent does not keep an image forever.
     expiresAt: new Date(Date.now() + UNSAVED_UPLOAD_TTL_MS)
   });
+}
+
+function decodeStudentIdImage(dataUri) {
+  return decodeImage(dataUri, { maxBytes: MAX_STUDENT_ID_BYTES, label: 'Student ID image' });
 }
 
 async function storeProfilePhoto(ownerId, dataUri) {
@@ -101,4 +107,14 @@ function createMediaLoader() {
   };
 }
 
-export { MAX_IMAGE_BYTES, MAX_CHAT_IMAGE_BYTES, decodeImage, storeProfilePhoto, storeChatImage, toDataUri, createMediaLoader };
+export {
+  MAX_IMAGE_BYTES,
+  MAX_CHAT_IMAGE_BYTES,
+  MAX_STUDENT_ID_BYTES,
+  decodeImage,
+  decodeStudentIdImage,
+  storeProfilePhoto,
+  storeChatImage,
+  toDataUri,
+  createMediaLoader
+};
