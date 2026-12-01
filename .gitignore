@@ -6,6 +6,10 @@ node_modules/
 assets/
 plan.md
 
+# Personal execution roadmap. Kept locally so it can evolve while release work
+# is split across reviewable pull requests.
+plan.md
+
 .vscode/github-accounts.json
 
 # Expo app configuration references these source assets.
