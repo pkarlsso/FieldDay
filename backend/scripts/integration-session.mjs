@@ -73,7 +73,7 @@ try {
   await expectGraphqlError(CREATE, { input: input({ locationPoint: { longitude: -200, latitude: 40.4259 } }) }, host, 'locationPoint coordinates are out of range');
   await expectGraphqlError(CREATE, { input: input({ maxParticipants: 1 }) }, host, 'Maximum players must be a whole number from 2 to 50');
   await expectGraphqlError(CREATE, { input: input({ maxParticipants: 51 }) }, host, 'Maximum players must be a whole number from 2 to 50');
-  await expectGraphqlError(CREATE, { input: input({ maxParticipants: 2.5 }) }, host, 'Maximum players must be a whole number from 2 to 50');
+  await expectGraphqlError(CREATE, { input: input({ maxParticipants: 2.5 }) }, host, 'Int cannot represent non-integer value: 2.5');
   if (await Session.countDocuments({ host: host._id }) !== 0) throw new Error('invalid session input was persisted');
 
   const created = await graphql(CREATE, { input: input() }, host);
