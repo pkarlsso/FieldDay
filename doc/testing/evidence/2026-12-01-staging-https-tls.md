@@ -2,9 +2,11 @@
 
 ## Scope
 
-This is live transport-security evidence for the FieldDay staging API only. It
-does **not** verify MongoDB Atlas encryption at rest, Atlas client-to-database
-TLS settings, secret-manager access controls, or the production environment.
+This is live transport-security evidence for the FieldDay staging API only.
+The corresponding Atlas storage and database-transport review is recorded in
+[Atlas encryption and transport evidence](2026-12-01-atlas-encryption-transport.md).
+Neither record verifies secret-manager access controls or the production
+environment.
 
 ## Endpoint checked
 
@@ -39,7 +41,7 @@ Verify return code: 0 (ok)
 ## Result and remaining work
 
 The publicly reachable staging health endpoint was available over HTTPS with a
-valid certificate and negotiated TLS 1.3. That supports the API transport part
-of TC-NFR2-05 only. The remaining Atlas and secrets evidence is tracked by
-[issue #548](https://github.com/pkarlsso/FieldDay/issues/548), so the full test
-case remains partial.
+valid certificate and negotiated TLS 1.3. Together with the Atlas review, this
+completes TC-NFR2-05's stated encryption-at-rest and encryption-in-transit
+criterion. Secret handling is intentionally tracked separately in
+[issue #548](https://github.com/pkarlsso/FieldDay/issues/548).
