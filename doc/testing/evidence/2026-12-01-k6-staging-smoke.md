@@ -28,6 +28,11 @@ requests. All 747 checks succeeded; HTTP failures were 0%. Overall HTTP p95
 was 58.88 ms and discovery-query p95 was 63.29 ms, both under the script's
 1,000 ms threshold. The highest observed virtual-user count was five.
 
+**Safety guard verification:** After the run, the guard was strengthened to
+reject the known production API Gateway hostname as well as production-looking
+Elastic Beanstalk hosts. A no-traffic production-URL invocation failed during
+initial validation, while a two-second staging rerun passed with 0% failures.
+
 **Follow-up:** Keep this as the reproducible low-risk staging baseline. Before
 claiming the NFR's 1,000-user target, agree a traffic/cost budget, increase the
 load in stages while watching CloudWatch and Atlas, and attach that higher-load

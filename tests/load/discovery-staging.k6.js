@@ -7,8 +7,26 @@ import { Trend } from 'k6/metrics';
 // only for a dedicated staging environment with an approved traffic budget.
 const baseUrl = (__ENV.FIELD_DAY_LOAD_URL || '').replace(/\/$/, '');
 if (!baseUrl) fail('Set FIELD_DAY_LOAD_URL to the approved staging API URL.');
-if (/fieldday-api-prod|elasticbeanstalk\.com/i.test(baseUrl)) {
-  fail('Refusing to load test a production-looking URL. Use approved staging.');
+if (!/^https?:\/\/[^/]+/i.test(baseUrl)) {
+  fail('FIELD_DAY_LOAD_URL must be a complete staging URL.');
+}
+// k6 does not expose the browser/Node URL global, so parse only the host and
+// path portions needed by this small safety guard.
+const host = baseUrl.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
+const path = baseUrl.replace(/^https?:\/\/[^/]+/i, '');
+const isLocal = host === 'localhost' || host === '127.0.0.1';
+const looksLikeStaging = host.includes('staging') || host.includes('stage') || host.includes('test')
+  || /\/(?:staging|stage|test)(?:\/|$)/i.test(path);
+const knownProduction = [
+  'sgbtn5pq84.execute-api.us-east-2.amazonaws.com',
+  'fieldday-api-prod',
+  'elasticbeanstalk.com',
+];
+if (!isLocal && !/^https:\/\//i.test(baseUrl)) {
+  fail('Refusing a non-HTTPS non-local target. Use approved staging.');
+}
+if (knownProduction.some((productionHost) => host.includes(productionHost)) || (!isLocal && !looksLikeStaging)) {
+  fail('Refusing to load test a production or ambiguous URL. Use approved staging.');
 }
 
 const discoveryDuration = new Trend('discovery_duration', true);
