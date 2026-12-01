@@ -308,6 +308,7 @@ const typeDefs = `#graphql
     createdAt: String!
     mine: Boolean!
     read: Boolean!
+    highlighted: Boolean!
   }
 
   type Conversation {
@@ -460,6 +461,7 @@ const typeDefs = `#graphql
     updateProfile(input: UpdateProfileInput!): User!
     getOrCreateDirectConversation(friendId: ID!): Conversation!
     sendMessage(conversationId: ID!, body: String!, clientMessageId: String!): Message!
+    toggleMessageHighlight(messageId: ID!): Message!
     markConversationRead(conversationId: ID!): Boolean!
     markNotificationRead(id: ID!): Notification!
     markAllNotificationsRead: Int!

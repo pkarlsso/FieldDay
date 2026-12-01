@@ -9,7 +9,7 @@ import { colors } from '../theme';
 import { graphql } from '../../api';
 import { getAuthToken } from '../../authToken';
 import { API_URL, CURRENT_USER_ID } from '../../config';
-import { GET_CONVERSATION, GET_CONVERSATION_MESSAGES, MARK_CONVERSATION_READ, SEND_MESSAGE } from '../../graphql/queries';
+import { GET_CONVERSATION, GET_CONVERSATION_MESSAGES, MARK_CONVERSATION_READ, SEND_MESSAGE, TOGGLE_MESSAGE_HIGHLIGHT } from '../../graphql/queries';
 import { io } from 'socket.io-client';
 
 // The sender's own socket also receives each message, often before the
@@ -141,6 +141,15 @@ export default function ChatDetailScreen({ route, navigation }) {
     }
   };
 
+  const toggleHighlight = async (message) => {
+    try {
+      const data = await graphql(TOGGLE_MESSAGE_HIGHLIGHT, { messageId: message.id });
+      setConversation((current) => ({ ...current, messages: current.messages.map((item) => item.id === message.id ? data.toggleMessageHighlight : item) }));
+    } catch (highlightError) {
+      setError(highlightError.message);
+    }
+  };
+
   return (
     // The composer is a normal child below the message list (not absolutely
     // positioned), so the padding KeyboardAvoidingView adds lifts it above the
@@ -179,6 +188,9 @@ export default function ChatDetailScreen({ route, navigation }) {
               paddingVertical: 11,
             }}
           >
+            <TouchableOpacity accessibilityLabel={message.highlighted ? 'Remove highlight' : 'Highlight message'} onPress={() => toggleHighlight(message)} style={{ alignSelf: 'flex-end', marginBottom: 4 }}>
+              <Ionicons name={message.highlighted ? 'bookmark' : 'bookmark-outline'} size={17} color={message.mine ? colors.card : colors.purple} />
+            </TouchableOpacity>
             {message.mine ? (
               <Text style={{ color: colors.card, fontWeight: '900', marginBottom: 4 }}>You</Text>
             ) : (

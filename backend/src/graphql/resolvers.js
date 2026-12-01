@@ -234,7 +234,8 @@ function serializeMessage(message, userId) {
     sender: { id: String(sender._id || sender), name: sender.name, profilePicture: sender.profilePicture },
     createdAt: new Date(message.createdAt).toISOString(),
     mine: sameId(message.sender._id || message.sender, userId),
-    read: message.readBy.some((id) => sameId(id, userId))
+    read: message.readBy.some((id) => sameId(id, userId)),
+    highlighted: (message.highlightedBy || []).some((id) => sameId(id, userId))
   };
 }
 
@@ -1967,6 +1968,19 @@ const resolvers = {
       const serialized = serializeMessage(message, user._id);
       chatEvents.emit('message', String(access.conversation._id), { ...serialized, mine: false, read: false });
       return serialized;
+    },
+
+    toggleMessageHighlight: async (_, { messageId }, context) => {
+      const user = requireUser(context);
+      const message = await Message.findById(messageId);
+      if (!message) throw new Error('Message not found');
+      await getAuthorizedConversation(message.conversation, user, { allowFormerSession: true });
+      const alreadyHighlighted = (message.highlightedBy || []).some((id) => sameId(id, user._id));
+      if (alreadyHighlighted) message.highlightedBy.pull(user._id);
+      else message.highlightedBy.addToSet(user._id);
+      await message.save();
+      await message.populate('sender', 'name profilePicture');
+      return serializeMessage(message, user._id);
     },
 
     markConversationRead: async (_, { conversationId }, context) => {

@@ -35,6 +35,7 @@ async function expectError(query, variables, token, expected) {
 const conversationsQuery = 'query { getConversations { id } }';
 const sendMutation = 'mutation($conversationId:ID!,$body:String!,$clientMessageId:String!){sendMessage(conversationId:$conversationId,body:$body,clientMessageId:$clientMessageId){id body sender{id}}}';
 const messagesQuery = 'query($conversationId:ID!){getConversationMessages(conversationId:$conversationId){messages{id body sender{id}}}}';
+const highlightMutation = 'mutation($messageId:ID!){toggleMessageHighlight(messageId:$messageId){id highlighted}}';
 
 try {
   await mongoose.connect(getConfig().mongoUri);
@@ -58,6 +59,9 @@ try {
   const first = await graphql(sendMutation, { conversationId, body: 'Ready to play?', clientMessageId: 'retry-1' }, tokens.get(String(users[0]._id)));
   const retry = await graphql(sendMutation, { conversationId, body: 'Different body must not replace this', clientMessageId: 'retry-1' }, tokens.get(String(users[0]._id)));
   if (first.sendMessage.id !== retry.sendMessage.id) throw new Error('message retry was not idempotent');
+  const highlighted = await graphql(highlightMutation, { messageId: first.sendMessage.id }, tokens.get(String(users[0]._id)));
+  if (!highlighted.toggleMessageHighlight.highlighted) throw new Error('participant could not highlight a message');
+  await expectError(highlightMutation, { messageId: first.sendMessage.id }, tokens.get(String(users[2]._id)), 'cannot access');
   await expectError(sendMutation, { conversationId, body: 'Unauthorized', clientMessageId: 'outsider-1' }, tokens.get(String(users[2]._id)), 'cannot access');
 
   await Session.updateOne({ _id: session._id }, { $addToSet: { participants: users[2]._id } });
