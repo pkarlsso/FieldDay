@@ -11,6 +11,10 @@ execution evidence.
 
 - Unit, integration, authorization, session lifecycle, account, profile, and
   local realtime regressions run in the GitHub Actions backend test job.
+- The deployed production health endpoint returned HTTP 200 and successfully
+  negotiated a trusted TLS 1.2 connection on 2026-12-01. This is a transport
+  partial pass, not proof of Atlas encryption at rest; see
+  [TLS evidence](evidence/2026-12-01-api-health-tls.md).
 - Local realtime coverage includes WebSocket and long-polling transport,
   roster-event delivery, reconnect/refetch behavior, capacity races, and
   private-session event audiences. It is not a deployed high-volume chat test.
@@ -21,7 +25,7 @@ execution evidence.
 
 | Area | Work item | What is still needed |
 | --- | --- | --- |
-| CloudWatch uptime | #542 | Start-date evidence now; a complete 30-day observation later. |
+| CloudWatch uptime | #542 | Baseline recorded: production is healthy, but the 30-day observation, alarms, and metric-data investigation remain. |
 | Cellular discovery timing | #543 | Physical devices, cellular connection, 50-session dataset, timings. |
 | Atlas query profiling | #544 | Isolated/staging dataset and controlled profiler evidence. |
 | OWASP ZAP | #545 | A staging URL, then run the guarded manual workflow and attach the report. |
