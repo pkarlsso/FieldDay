@@ -9,6 +9,13 @@ test('accepts clearly named HTTPS staging targets', () => {
   );
 });
 
+test('accepts an HTTPS API Gateway URL only when its path names the staging stage', () => {
+  assert.equal(
+    assertSafeStagingTarget('https://exampleid.execute-api.us-east-2.amazonaws.com/staging/health'),
+    'https://exampleid.execute-api.us-east-2.amazonaws.com/staging/health'
+  );
+});
+
 test('rejects the known FieldDay production API', () => {
   assert.throws(
     () => assertSafeStagingTarget('https://sgbtn5pq84.execute-api.us-east-2.amazonaws.com/graphql'),

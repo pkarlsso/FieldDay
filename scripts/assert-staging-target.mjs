@@ -10,7 +10,11 @@ export function assertSafeStagingTarget(rawUrl) {
 
   const host = url.hostname.toLowerCase();
   const isLocal = host === 'localhost' || host === '127.0.0.1' || isIP(host) !== 0;
-  const looksLikeStaging = host.includes('staging') || host.includes('stage') || host.includes('test');
+  // API Gateway execution URLs use an opaque API id in the hostname. Permit
+  // those only when the path explicitly selects a staging/test stage; this
+  // keeps the production default stage unscannable.
+  const looksLikeStaging = host.includes('staging') || host.includes('stage') || host.includes('test')
+    || /\/(?:staging|stage|test)(?:\/|$)/i.test(url.pathname);
   const knownProduction = [
     'sgbtn5pq84.execute-api.us-east-2.amazonaws.com',
     'fieldday-api-prod-v2'
