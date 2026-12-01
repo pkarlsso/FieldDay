@@ -34,3 +34,18 @@ This establishes a dated, read-only healthy baseline and identifies the
 monitoring gaps. It does **not** demonstrate 30 days of uptime, an alarm
 response, multi-instance availability, or EC2 failover. The follow-up work is
 tracked in [issue #542](https://github.com/pkarlsso/FieldDay/issues/542).
+
+## Initial event investigation
+
+Elastic Beanstalk events correlate the three nonzero metric buckets with
+one-minute `Ok` to `Severe` transitions caused by 100% HTTP 4xx traffic. A
+read-only nginx access-log sample for the most recent event contains automated
+requests for non-existent WordPress/PHP paths, each correctly answered with
+404, rather than FieldDay application errors. The environment returned to
+`Ok` within about one minute each time.
+
+This explains the observed signal as public probing/noise, not demonstrated
+FieldDay downtime. It is still a reliability-monitoring gap: the team needs a
+health signal and alarm policy that distinguishes hostile or irrelevant 4xx
+traffic from an application availability failure before it can calculate a
+defensible uptime figure.
