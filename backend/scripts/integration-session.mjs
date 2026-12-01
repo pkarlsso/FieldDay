@@ -18,6 +18,7 @@ let host;
 let guest;
 let overflowGuest;
 let volumeHosts = [];
+let distantDiscoveryHost;
 const sessionIds = [];
 
 async function graphql(query, variables, user) {
@@ -66,6 +67,12 @@ try {
     socialRating: 4.5
   })));
   for (const user of volumeHosts) tokens.set(user, await createAuthSession(user._id));
+  distantDiscoveryHost = await User.create({
+    name: 'Distant Discovery Host',
+    email: `${tag}-distant-discovery-host@example.test`,
+    socialRating: 4.5
+  });
+  tokens.set(distantDiscoveryHost, await createAuthSession(distantDiscoveryHost._id));
 
   await expectGraphqlError(CREATE, { input: input() }, null, 'must be signed in');
   const { sport: _sport, ...withoutSport } = input();
@@ -130,6 +137,17 @@ try {
     expectedDiscoveryIds.add(volumeSession.createSession.id);
   }
 
+  const distantSession = await graphql(CREATE, {
+    input: input({
+      sport: 'Basketball',
+      startsAt: new Date(startsAt.getTime() + 60 * 60 * 1000).toISOString(),
+      location: 'Outside discovery radius',
+      // About 20.7 miles north of the Purdue-area discovery origin.
+      locationPoint: { longitude: -86.9147, latitude: 40.7259 }
+    })
+  }, distantDiscoveryHost);
+  sessionIds.push(distantSession.createSession.id);
+
   const discoveryStart = performance.now();
   const discovered = await graphql(DISCOVER, {
     filter: {
@@ -142,6 +160,9 @@ try {
   for (const expectedId of expectedDiscoveryIds) {
     if (!discoveredIds.has(expectedId)) throw new Error(`created session ${expectedId} was absent from discovery`);
   }
+  if (discoveredIds.has(distantSession.createSession.id)) {
+    throw new Error('a session outside the ten-mile discovery radius was returned');
+  }
   if (discoveryDurationMs > 3_000) {
     throw new Error(`50-session discovery took ${discoveryDurationMs.toFixed(1)} ms, exceeding 3 seconds`);
   }
@@ -152,7 +173,7 @@ try {
     await SessionRegistration.deleteMany({ session: { $in: sessionIds } });
     await Session.deleteMany({ _id: { $in: sessionIds } });
   }
-  const userIds = [host?._id, guest?._id, overflowGuest?._id, ...volumeHosts.map((user) => user._id)].filter(Boolean);
+  const userIds = [host?._id, guest?._id, overflowGuest?._id, distantDiscoveryHost?._id, ...volumeHosts.map((user) => user._id)].filter(Boolean);
   if (userIds.length) {
     await AuthSession.deleteMany({ user: { $in: userIds } });
     await User.deleteMany({ _id: { $in: userIds } });
