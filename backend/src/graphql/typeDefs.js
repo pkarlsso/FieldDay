@@ -321,6 +321,10 @@ const typeDefs = `#graphql
     messages: [Message!]!
     unreadCount: Int!
     lastMessageAt: String
+    # Direct chats are always writable. Session chats are read-only 48 hours
+    # after the session ends, while remaining available as an archive.
+    canSend: Boolean!
+    sendUntil: String
   }
 
   type MessagePage {

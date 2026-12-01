@@ -46,6 +46,7 @@ import { calculateSocialRating, ratingCount, SOCIAL_RATING_POLICY } from '../uti
 const PROFILE_LIMITS = { name: 50, bio: 300, hometown: 80, sport: 30, sportCount: 10, pictureChars: 200000 };
 const MESSAGE_MAX_LENGTH = 2000;
 const MESSAGE_PAGE_SIZE = 50;
+const SESSION_CHAT_GRACE_MS = 48 * 60 * 60 * 1000;
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_PERIODS = ['MORNING', 'AFTERNOON', 'EVENING'];
 const MAX_INVITEES = 49;
@@ -207,7 +208,8 @@ async function getAuthorizedConversation(conversationId, user, { allowFormerSess
     if (!isCurrentParticipant && !(allowFormerSession && wasParticipant)) {
       throw new Error('You cannot access this conversation');
     }
-    return { conversation, session, canSend: isCurrentParticipant };
+    const sendUntil = new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS);
+    return { conversation, session, canSend: isCurrentParticipant && new Date() <= sendUntil, sendUntil };
   }
   if (!hasParticipant(conversation, user._id)) throw new Error('You cannot access this conversation');
   return { conversation, canSend: true };
@@ -269,7 +271,9 @@ async function conversationView(conversation, user) {
     participants,
     messages: messages.map((message) => serializeMessage(message, user._id)),
     unreadCount,
-    lastMessageAt: conversation.lastMessageAt ? conversation.lastMessageAt.toISOString() : null
+    lastMessageAt: conversation.lastMessageAt ? conversation.lastMessageAt.toISOString() : null,
+    canSend: conversation.kind !== 'session' || new Date() <= new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS),
+    sendUntil: conversation.kind === 'session' ? new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS).toISOString() : null
   };
 }
 

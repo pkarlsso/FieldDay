@@ -196,7 +196,7 @@ export default function ChatDetailScreen({ route, navigation }) {
         ))}
       </ScrollView>
 
-      <View
+      {conversation?.canSend !== false ? <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -232,7 +232,7 @@ export default function ChatDetailScreen({ route, navigation }) {
         <TouchableOpacity disabled={sending} onPress={send} style={{ width: 46, height: 46, borderRadius: 16, backgroundColor: colors.purple, alignItems: 'center', justifyContent: 'center' }}>
           <Ionicons name="send" size={19} color={colors.card} />
         </TouchableOpacity>
-      </View>
+      </View> : <View style={{ padding: 18, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.page }}><Text style={{ color: colors.muted, textAlign: 'center' }}>This session chat is now read-only. Messages stayed available for two days after the session.</Text></View>}
     </KeyboardAvoidingView>
   );
 }

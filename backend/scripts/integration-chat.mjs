@@ -44,7 +44,7 @@ try {
     { name: 'Chat Outsider', email: `${tag}-outsider@example.test` }
   ]);
   session = await Session.create({
-    sport: 'Pickleball', date: '2026-10-01', time: '22:00', startsAt: new Date('2026-10-01T22:00:00.000Z'),
+    sport: 'Pickleball', date: '2030-10-01', time: '22:00', startsAt: new Date('2030-10-01T22:00:00.000Z'),
     location: 'Integration court', locationPoint: { type: 'Point', coordinates: [-86, 40] },
     host: users[0]._id, participants: [users[0]._id, users[1]._id], maxParticipants: 4, status: 'upcoming'
   });
@@ -75,7 +75,14 @@ try {
   const stillIn = await graphql(conversationsQuery, {}, tokens.get(String(users[0]._id)));
   if (!stillIn.getConversations.some(({ id }) => id === conversationId)) throw new Error('current players lost the session chat');
 
-  process.stdout.write('Integration chat test passed: authorization -> persistence -> retry -> read-only history\n');
+  // Session participants can coordinate for two days after play ends, then
+  // retain read-only history instead of silently losing the conversation.
+  await Session.updateOne({ _id: session._id }, { $set: { endsAt: new Date(Date.now() - (49 * 60 * 60 * 1000)) } });
+  await expectError(sendMutation, { conversationId, body: 'Too late', clientMessageId: 'expired-1' }, tokens.get(String(users[0]._id)), 'no longer send');
+  const archived = await graphql(messagesQuery, { conversationId }, tokens.get(String(users[0]._id)));
+  if (archived.getConversationMessages.messages.length !== 2) throw new Error('expired session chat did not preserve history');
+
+  process.stdout.write('Integration chat test passed: authorization -> persistence -> retry -> two-day read-only archive\n');
 } finally {
   if (conversationId) await Message.deleteMany({ conversation: conversationId });
   if (session) await Session.deleteOne({ _id: session._id });
