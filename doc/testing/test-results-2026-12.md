@@ -58,6 +58,22 @@ debug app booted without a launch crash. It is **not** an authenticated
 chat/media acceptance test: a dedicated test account and its verification
 code are still required for that manual flow.
 
+## Local discovery UI smoke test
+
+On 2026-12-01, [PR #465](https://github.com/pkarlsso/FieldDay/pull/465)'s
+Explore filters were built and opened on the iOS 27.2 `FieldDay iPhone 18 Pro`
+simulator using a local-only visual-demo flag. The filter panel visibly offered
+`5`, `10`, `25`, `50`, `100`, `250`, `500`, `1,000`, and `5,000` miles plus
+`Worldwide`, along with sport and skill filters. The generated iOS binary
+included the app's native gesture-handler module and launched without a native
+module error.
+
+The visual-demo flag bypasses account restoration **only in an unpushed local
+workspace**; it is not part of a PR, release, or production build. The
+simulator had no location configured and no authenticated account, so this is
+UI evidence only—not a claim that protected discovery data or location-based
+results loaded.
+
 ## Current open verification work
 
 - PR #467's CI is green, but a merged-build/device cooldown observation is
