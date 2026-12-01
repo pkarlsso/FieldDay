@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { io as connectSocket } from 'socket.io-client';
 import { getConfig } from '../src/config.js';
 import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
@@ -9,11 +10,13 @@ import AuthSession from '../src/models/AuthSession.js';
 import * as authSessions from '../src/utils/authSession.js';
 
 const endpoint = `http://localhost:${getConfig().port}/graphql`;
+const socketEndpoint = `http://localhost:${getConfig().port}`;
 const tag = `chat-integration-${Date.now()}`;
 let users = [];
 let session;
 let conversationId;
 let tokens = new Map();
+const sockets = [];
 
 async function graphql(query, variables, token) {
   const headers = { 'content-type': 'application/json' };
@@ -31,6 +34,46 @@ async function expectError(query, variables, token, expected) {
   } catch (error) {
     if (!error.message.includes(expected)) throw error;
   }
+}
+
+function connected(socket) {
+  return socket.connected ? Promise.resolve() : new Promise((resolve, reject) => {
+    socket.once('connect', resolve);
+    socket.once('connect_error', reject);
+  });
+}
+
+function joinConversation(socket, id) {
+  return new Promise((resolve) => socket.emit('joinConversation', id, resolve));
+}
+
+function watchMessages(socket) {
+  const messages = [];
+  const waiters = new Set();
+  socket.on('message', (message) => {
+    messages.push(message);
+    for (const waiter of waiters) waiter();
+  });
+  return {
+    messages,
+    waitFor(after, count, timeoutMs = 5000) {
+      return new Promise((resolve, reject) => {
+        const check = () => {
+          const received = messages.slice(after);
+          if (received.length < count) return;
+          clearTimeout(timer);
+          waiters.delete(check);
+          resolve(received.slice(0, count));
+        };
+        const timer = setTimeout(() => {
+          waiters.delete(check);
+          reject(new Error(`expected ${count} socket messages within ${timeoutMs} ms; received ${messages.length - after}`));
+        }, timeoutMs);
+        waiters.add(check);
+        check();
+      });
+    }
+  };
 }
 
 const conversationsQuery = 'query { getConversations { id } }';
@@ -52,7 +95,7 @@ try {
     // post-session chat retention rule is enabled.
     sport: 'Pickleball', date: '2035-10-01', time: '22:00', startsAt: new Date('2035-10-01T22:00:00.000Z'),
     location: 'Integration court', locationPoint: { type: 'Point', coordinates: [-86, 40] },
-    host: users[0]._id, participants: [users[0]._id, users[1]._id], maxParticipants: 4, status: 'upcoming'
+    host: users[0]._id, participants: [users[0]._id, users[1]._id], maxParticipants: 12, status: 'upcoming'
   });
   tokens = new Map(await Promise.all(users.map(async (user) => [String(user._id), await authSessions.createAuthSession(user._id)])));
 
@@ -60,6 +103,75 @@ try {
   const listed = await graphql(conversationsQuery, {}, tokens.get(String(users[0]._id)));
   if (listed.getConversations.length !== 1) throw new Error('session conversation was not created');
   conversationId = listed.getConversations[0].id;
+
+  // Exercise the actual Socket.IO delivery path as well as GraphQL persistence.
+  // These accounts are ordinary joined players, not privileged test clients.
+  const socketPlayers = await User.create(Array.from({ length: 8 }, (_, index) => ({
+    name: `Socket Player ${index + 1}`,
+    email: `${tag}-socket-${index + 1}@example.test`
+  })));
+  await Session.updateOne({ _id: session._id }, { $addToSet: { participants: { $each: socketPlayers.map(({ _id }) => _id) } } });
+  for (const player of socketPlayers) {
+    tokens.set(String(player._id), await authSessions.createAuthSession(player._id));
+  }
+  users.push(...socketPlayers);
+
+  const joinedUsers = [users[0], users[1], ...socketPlayers];
+  const watchers = await Promise.all(joinedUsers.map(async (user) => {
+    const socket = connectSocket(socketEndpoint, { auth: { token: tokens.get(String(user._id)) } });
+    sockets.push(socket);
+    await connected(socket);
+    const joined = await joinConversation(socket, conversationId);
+    if (!joined.ok) throw new Error(`joined player could not enter the socket room: ${joined.error}`);
+    return watchMessages(socket);
+  }));
+
+  const outsiderSocket = connectSocket(socketEndpoint, { auth: { token: tokens.get(String(users[2]._id)) } });
+  sockets.push(outsiderSocket);
+  await connected(outsiderSocket);
+  const outsiderJoin = await joinConversation(outsiderSocket, conversationId);
+  if (outsiderJoin.ok || !outsiderJoin.error?.includes('cannot access')) throw new Error('outsider joined a protected session chat socket room');
+
+  // FR-10-01: all ten joined players receive a live chat message in two seconds.
+  const initialCounts = watchers.map(({ messages }) => messages.length);
+  const deliveredToAll = Promise.all(watchers.map((watcher, index) => watcher.waitFor(initialCounts[index], 1, 2000)));
+  const broadcastStart = performance.now();
+  await graphql(sendMutation, { conversationId, body: 'Socket delivery probe', clientMessageId: 'socket-delivery-probe' }, tokens.get(String(users[0]._id)));
+  await deliveredToAll;
+  if (performance.now() - broadcastStart > 2000) throw new Error('socket chat delivery exceeded the 2 second target');
+
+  // FR-10-02: one joined recipient sees every one of 100 sequential messages in order.
+  const recipient = watchers[1];
+  const beforeLoad = recipient.messages.length;
+  const expectedBodies = Array.from({ length: 100 }, (_, index) => `Socket load message ${index + 1}`);
+  const receivedLoad = recipient.waitFor(beforeLoad, expectedBodies.length, 15000);
+  for (const [index, body] of expectedBodies.entries()) {
+    await graphql(sendMutation, { conversationId, body, clientMessageId: `socket-load-${index + 1}` }, tokens.get(String(users[0]._id)));
+  }
+  const deliveredLoad = await receivedLoad;
+  if (JSON.stringify(deliveredLoad.map(({ body }) => body)) !== JSON.stringify(expectedBodies)) throw new Error('socket chat messages were dropped or reordered');
+
+  // FR-10-03: a disconnected player misses live events, then reconnects and
+  // reads the missed message from the authoritative history before receiving
+  // later live messages again.
+  const reconnectingSocket = sockets[1];
+  const reconnectingWatcher = watchers[1];
+  reconnectingSocket.disconnect();
+  await graphql(sendMutation, { conversationId, body: 'Message while disconnected', clientMessageId: 'socket-missed-message' }, tokens.get(String(users[0]._id)));
+  const receivedWhileDisconnected = reconnectingWatcher.messages.length;
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  if (reconnectingWatcher.messages.length !== receivedWhileDisconnected) throw new Error('disconnected socket received a live message');
+  const reconnected = connected(reconnectingSocket);
+  reconnectingSocket.connect();
+  await reconnected;
+  const rejoined = await joinConversation(reconnectingSocket, conversationId);
+  if (!rejoined.ok) throw new Error(`reconnected player could not rejoin: ${rejoined.error}`);
+  const refreshedHistory = await graphql(messagesQuery, { conversationId }, tokens.get(String(users[1]._id)));
+  if (!refreshedHistory.getConversationMessages.messages.some(({ body }) => body === 'Message while disconnected')) throw new Error('reconnected player could not load missed chat history');
+  const beforeReconnectLive = reconnectingWatcher.messages.length;
+  const receivedAfterReconnect = reconnectingWatcher.waitFor(beforeReconnectLive, 1);
+  await graphql(sendMutation, { conversationId, body: 'Message after reconnect', clientMessageId: 'socket-post-reconnect' }, tokens.get(String(users[0]._id)));
+  await receivedAfterReconnect;
 
   const first = await graphql(sendMutation, { conversationId, body: 'Ready to play?', clientMessageId: 'retry-1' }, tokens.get(String(users[0]._id)));
   const retry = await graphql(sendMutation, { conversationId, body: 'Different body must not replace this', clientMessageId: 'retry-1' }, tokens.get(String(users[0]._id)));
@@ -97,6 +209,7 @@ try {
 
   process.stdout.write('Integration chat test passed: authorization -> persistence -> retry -> two-day read-only archive\n');
 } finally {
+  sockets.forEach((socket) => socket.close());
   if (conversationId) await Message.deleteMany({ conversation: conversationId });
   if (users.length) await Media.deleteMany({ owner: { $in: users.map(({ _id }) => _id) } });
   if (session) await Session.deleteOne({ _id: session._id });
