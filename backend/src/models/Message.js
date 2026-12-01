@@ -3,7 +3,9 @@ import mongoose from 'mongoose';
 const messageSchema = new mongoose.Schema({
   conversation: { type: mongoose.Schema.Types.ObjectId, ref: 'Conversation', required: true },
   sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  body: { type: String, required: true, maxlength: 2000 },
+  // Text is optional only when the server has attached a checked chat image.
+  // Resolver validation still rejects a message with neither text nor image.
+  body: { type: String, maxlength: 2000, default: '' },
   // A checked image stored by FieldDay. Never accept a client-provided URL.
   image: { type: mongoose.Schema.Types.ObjectId, ref: 'Media', default: null },
   clientMessageId: { type: String, required: true, maxlength: 100 },
