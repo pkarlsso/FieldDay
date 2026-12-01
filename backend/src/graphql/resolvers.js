@@ -91,6 +91,22 @@ async function issueTwoFactorCode(user) {
   await mailer.sendTwoFactorEmail(user.email, code);
 }
 
+function isUniversityEmail(email) {
+  return typeof email === 'string' && /^[^@\s]+@[^@\s]+\.edu$/i.test(email.trim());
+}
+
+async function issueUniversityCode(user, email) {
+  const code = generateCode();
+  user.universityEmail = normalizeEmail(email);
+  user.universityEmailVerified = false;
+  user.universityEmailVerifiedAt = null;
+  user.universityCodeHash = hashCode(code);
+  user.universityCodeExpires = new Date(Date.now() + CODE_TTL_MS);
+  user.universityCodeAttempts = 0;
+  await user.save();
+  await mailer.sendUniversityVerificationEmail(user.universityEmail, code);
+}
+
 // The signed-in user, taken from the request's bearer token. Every operation
 // that acts for a user goes through this rather than trusting an ID the
 // client sends.
@@ -1772,6 +1788,32 @@ const resolvers = {
       // The token is what lets the app keep the user signed in for 30 days.
       const token = await authSessions.createAuthSession(user._id);
       return authSuccess(user, 'Verified!', { token });
+    },
+
+    requestUniversityEmailVerification: async (_, { email }, context) => {
+      const user = requireUser(context);
+      if (!isUniversityEmail(email)) return { success: false, message: 'Enter a valid .edu email address.' };
+      await issueUniversityCode(user, email);
+      return { success: true, message: 'We sent a verification code to your university email.', userId: user.id };
+    },
+
+    verifyUniversityEmail: async (_, { code }, context) => {
+      const user = requireUser(context);
+      if (!user.universityCodeHash || !user.universityCodeExpires) return { success: false, message: 'No university-email code is pending.' };
+      if (user.universityCodeExpires < new Date()) return { success: false, message: 'That university-email code has expired. Request a new one.' };
+      if (user.universityCodeAttempts >= MAX_ATTEMPTS) return { success: false, message: 'Too many incorrect attempts. Request a new code.' };
+      if (hashCode(code) !== user.universityCodeHash) {
+        user.universityCodeAttempts += 1;
+        await user.save();
+        return { success: false, message: 'Incorrect code. Please try again.' };
+      }
+      user.universityCodeHash = null;
+      user.universityCodeExpires = null;
+      user.universityCodeAttempts = 0;
+      user.universityEmailVerified = true;
+      user.universityEmailVerifiedAt = new Date();
+      await user.save();
+      return { success: true, message: 'University email verified.', userId: user.id };
     },
 
     requestPasswordReset: async (_, { email }) => {

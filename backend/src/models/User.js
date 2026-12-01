@@ -43,6 +43,12 @@ const userSchema = new mongoose.Schema({
   passwordResetCodeHash: { type: String, default: null },
   passwordResetCodeExpires: { type: Date, default: null },
   passwordResetAttempts: { type: Number, default: 0 }
+  ,universityEmail: { type: String, default: null, lowercase: true, trim: true }
+  ,universityEmailVerified: { type: Boolean, default: false }
+  ,universityEmailVerifiedAt: { type: Date, default: null }
+  ,universityCodeHash: { type: String, default: null }
+  ,universityCodeExpires: { type: Date, default: null }
+  ,universityCodeAttempts: { type: Number, default: 0 }
 });
 
 export default mongoose.model('User', userSchema);
