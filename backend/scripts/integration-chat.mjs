@@ -195,6 +195,7 @@ try {
   await expectError(sendMutation, { conversationId, body: 'I left', clientMessageId: 'former-1' }, tokens.get(String(users[1]._id)), 'no longer send');
   const history = await graphql(messagesQuery, { conversationId }, tokens.get(String(users[1]._id)));
   if (history.getConversationMessages.messages.length !== 3) throw new Error('former participant lost read access');
+  if (!history.getConversationMessages.messages.some(({ body }) => body === 'Ready to play?')) throw new Error('former participant lost read access');
   // #359: a session chat leaves the chat list once you leave the session.
   const formerList = await graphql(conversationsQuery, {}, tokens.get(String(users[1]._id)));
   if (formerList.getConversations.some(({ id }) => id === conversationId)) throw new Error('a left session chat is still listed');
