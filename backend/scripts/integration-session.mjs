@@ -99,7 +99,10 @@ try {
   await expectGraphqlError(CREATE, { input: input({ location: 'x'.repeat(256) }) }, host, 'Location must be 255 characters or fewer');
   if (await Session.countDocuments({ host: host._id }) !== 0) throw new Error('invalid session input was persisted');
 
-  const longLocation = `France A. Córdova Recreational Sports Center at Purdue University — ${'North court '.repeat(14)}`.slice(0, 255);
+  // Deliberately use every allowed character without a trailing space: location
+  // labels are trimmed by the backend before storage.
+  const longLocation = (`France A. Córdova Recreational Sports Center at Purdue University — ${'North court '.repeat(20)}`).slice(0, 254) + 'x';
+  if (longLocation.length !== 255) throw new Error('Long-location test fixture must be exactly 255 characters');
   const created = await graphql(CREATE, { input: input({ location: longLocation }) }, host);
   const sessionId = created.createSession.id;
   sessionIds.push(sessionId);
