@@ -14,12 +14,12 @@ import logger from '../../logger';
 
 const MUTATION = `
   mutation CreateSession($input: CreateSessionInput!) {
-    createSession(input: $input) { id sport startsAt location visibility fullOnly }
+    createSession(input: $input) { id sport startsAt location venueDetail visibility fullOnly }
   }
 `;
 const EDIT_MUTATION = `
   mutation EditSession($sessionId: ID!, $input: EditSessionInput!) {
-    editSession(sessionId: $sessionId, input: $input) { id sport startsAt location fullOnly }
+    editSession(sessionId: $sessionId, input: $input) { id sport startsAt location venueDetail fullOnly }
   }
 `;
 
@@ -69,6 +69,7 @@ export default function CreateSessionScreen({ navigation, route }) {
   const [startsAt, setStartsAt] = useState(() => (editing ? new Date(editing.startsAt) : defaultStartAt()));
   const [endsAt, setEndsAt] = useState(() => (editing ? new Date(editing.endsAt) : defaultEndsAt(startsAt)));
   const [location, setLocation] = useState(editing?.location ?? DEFAULT_LOCATION);
+  const [venueDetail, setVenueDetail] = useState(editing?.venueDetail ?? '');
   const [locationPoint, setLocationPoint] = useState(() => {
     const coordinates = editing?.locationPoint?.coordinates;
     return coordinates ? { longitude: coordinates[0], latitude: coordinates[1] } : DEFAULT_LOCATION_POINT;
@@ -196,6 +197,7 @@ export default function CreateSessionScreen({ navigation, route }) {
 
   function resetForm() {
     setSport(null);
+    setVenueDetail('');
     const start = defaultStartAt();
     setStartsAt(start);
     setEndsAt(defaultEndsAt(start));
@@ -242,6 +244,7 @@ export default function CreateSessionScreen({ navigation, route }) {
             startsAt: startsAt.toISOString(),
             endsAt: endsAt.toISOString(),
             location: location.trim(),
+            venueDetail: venueDetail.trim(),
             locationPoint,
             maxParticipants,
             fullOnly,
@@ -263,6 +266,7 @@ export default function CreateSessionScreen({ navigation, route }) {
           startsAt: startsAt.toISOString(),
           endsAt: endsAt.toISOString(),
           location: location.trim(),
+          venueDetail: venueDetail.trim(),
           locationPoint,
           maxParticipants,
           skillLevel,
@@ -400,6 +404,8 @@ export default function CreateSessionScreen({ navigation, route }) {
             {[result.title || result.name, result.subtitle || result.street, result.city, result.region].filter(Boolean).join(', ')}
           </Text>)}
           <PrimaryButton label={geocoding ? 'Finding location...' : 'Find address'} onPress={findLocation} disabled={geocoding || !location.trim()} variant="secondary" />
+          <Text style={styles.label}>Where at the venue? <Text style={{ color: colors.muted, fontWeight: '400' }}>(optional)</Text></Text>
+          <TextInput value={venueDetail} onChangeText={setVenueDetail} style={styles.input} placeholder="For example: north court by the scoreboard" maxLength={160} />
           <MapView ref={mapRef} style={styles.pickerMap} initialRegion={{ ...locationPoint, latitudeDelta: 0.02, longitudeDelta: 0.02 }} onPress={pickMapLocation}>
             <Marker coordinate={locationPoint} />
           </MapView>

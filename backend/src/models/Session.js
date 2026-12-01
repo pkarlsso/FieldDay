@@ -9,6 +9,9 @@ const sessionSchema = new mongoose.Schema({
   // step. Older sessions without one are treated as ending 2 hours after start.
   endsAt: { type: Date },
   location: { type: String, required: true },
+  // Optional host-supplied context such as "north court by the scoreboard".
+  // This is a description, not a claim about the venue's physical dimensions.
+  venueDetail: { type: String, default: '' },
   locationPoint: {
     type: {
       type: String,

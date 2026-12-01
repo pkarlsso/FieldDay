@@ -117,6 +117,7 @@ const typeDefs = `#graphql
     # Older sessions without a stored end are given startsAt + 2 hours.
     endsAt: String!
     location: String!
+    venueDetail: String
     locationPoint: GeoPoint!
     skillRange: String
     # 1 beginner, 2 intermediate, 3 advanced. Null on older sessions.
@@ -239,6 +240,7 @@ const typeDefs = `#graphql
     # Optional: defaults to 2 hours after startsAt. At most 24 hours after it.
     endsAt: String
     location: String!
+    venueDetail: String
     locationPoint: LocationPointInput!
     # Ignored: the server derives the stored range from skillLevel. Kept so
     # older app builds that still send them are not rejected.
@@ -264,6 +266,7 @@ const typeDefs = `#graphql
     startsAt: String
     endsAt: String
     location: String
+    venueDetail: String
     locationPoint: LocationPointInput
     # Never below the number of players who have already joined.
     maxParticipants: Int

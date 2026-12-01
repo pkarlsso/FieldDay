@@ -73,6 +73,7 @@ export default function MapScreen({ navigation }) {
       sport: session.sport,
       startsAt: session.startsAt,
       location: session.location,
+      venueDetail: session.venueDetail,
       skillLevel: session.skillLevel,
       skillRange: session.skillRange,
       maxParticipants: session.maxParticipants,
@@ -117,6 +118,7 @@ export default function MapScreen({ navigation }) {
                 <Text style={styles.calloutSport}>{session.sport}</Text>
                 <Text style={styles.calloutDetail}>{formatSessionTime(session.startsAt)}</Text>
                 <Text style={styles.calloutDetail}>{session.location}</Text>
+                {session.venueDetail ? <Text style={styles.calloutDetail}>Meet at: {session.venueDetail}</Text> : null}
                 {session.maxParticipants ? (
                   <Text style={styles.calloutDetail}>{playersLabel(session)} • {skillLabel(session)}</Text>
                 ) : null}

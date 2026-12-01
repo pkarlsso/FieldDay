@@ -38,7 +38,7 @@ async function fails(query, variables, currentUser, expected) {
 }
 
 const CREATE = `mutation($input:CreateSessionInput!){createSession(input:$input){
-  id sport location startsAt endsAt skillLevel skillRange maxParticipants status participants{id} }}`;
+  id sport location venueDetail startsAt endsAt skillLevel skillRange maxParticipants status participants{id} }}`;
 const JOIN = 'mutation($s:ID!){joinSession(sessionId:$s){id}}';
 const LEAVE = 'mutation($s:ID!){leaveSession(sessionId:$s){id}}';
 const REPORT = `mutation($s:ID!,$n:[ID!]!){reportNoShows(sessionId:$s,noShowUserIds:$n){
@@ -90,6 +90,7 @@ try {
   await fails(CREATE, { input: validInput({ maxParticipants: 51 }) }, host, 'from 2 to 50');
   await fails(CREATE, { input: validInput({ sport: '   ' }) }, host, 'Sport cannot be empty');
   await fails(CREATE, { input: validInput({ location: '' }) }, host, 'Location cannot be empty');
+  await fails(CREATE, { input: validInput({ venueDetail: 'a'.repeat(161) }) }, host, 'Venue detail must be 160 characters or fewer');
   await fails(CREATE, { input: validInput({ startsAt: new Date(Date.now() - HOUR).toISOString() }) }, host, 'in the future');
   await fails(CREATE, { input: validInput({ startsAt: 'not-a-date' }) }, host, 'valid ISO date');
   const start = new Date(Date.now() + 24 * HOUR);
@@ -107,9 +108,10 @@ try {
   await Session.deleteOne({ _id: defaulted.id });
 
   const created = (await ok(CREATE, {
-    input: validInput({ sport: ' Pickleball ', skillLevel: 3, maxParticipants: 4, startsAt: start.toISOString(), endsAt: new Date(+start + 90 * 60000).toISOString() })
+    input: validInput({ sport: ' Pickleball ', venueDetail: ' North court by the scoreboard ', skillLevel: 3, maxParticipants: 4, startsAt: start.toISOString(), endsAt: new Date(+start + 90 * 60000).toISOString() })
   }, host)).createSession;
   assert.equal(created.sport, 'Pickleball', 'sport is trimmed');
+  assert.equal(created.venueDetail, 'North court by the scoreboard', 'optional venue detail is trimmed and returned');
   assert.equal(created.skillLevel, 3);
   assert.equal(created.skillRange, '4.0-5.0', 'skill level maps onto the discovery scale');
   assert.equal(created.maxParticipants, 4);
