@@ -411,6 +411,9 @@ const typeDefs = `#graphql
   # Changes to a session's roster are announced over Socket.IO; see
   # doc/realtime.md.
   type Mutation {
+    # Records an authenticated, visible session opening as an opaque Gorse
+    # read signal. The client never sends raw map-click coordinates.
+    recordSessionOpen(sessionId: ID!): Boolean!
     # The signed-in user becomes the host and first participant.
     createSession(input: CreateSessionInput!): Session
     # Fails if you host the session, already joined, it is full, joining has

@@ -20,6 +20,7 @@ const TINY_JPEG = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0,
 
 // Every operation that acts for a user, with variables that are otherwise valid.
 const PROTECTED = {
+  recordSessionOpen: ['mutation($s:ID!){recordSessionOpen(sessionId:$s)}', { s: ID }],
   createSession: ['mutation($i:CreateSessionInput!){createSession(input:$i){id}}', { i: sessionInput() }],
   joinSession: ['mutation($s:ID!){joinSession(sessionId:$s){id}}', { s: ID }],
   leaveSession: ['mutation($s:ID!){leaveSession(sessionId:$s){id}}', { s: ID }],
