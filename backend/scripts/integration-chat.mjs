@@ -188,6 +188,7 @@ try {
   await Session.updateOne({ _id: session._id }, { $addToSet: { participants: users[2]._id } });
   const lateJoinerHistory = await graphql(messagesQuery, { conversationId }, tokens.get(String(users[2]._id)));
   if (lateJoinerHistory.getConversationMessages.messages.length !== 2 || !lateJoinerHistory.getConversationMessages.messages.some(({ image }) => image?.startsWith('data:image/jpeg'))) throw new Error('late joiner could not read chat image history');
+  if (!lateJoinerHistory.getConversationMessages.messages.some(({ body }) => body === 'Ready to play?')) throw new Error('late joiner could not read prior session chat');
   await graphql(sendMutation, { conversationId, body: 'I just joined', clientMessageId: 'late-joiner-1' }, tokens.get(String(users[2]._id)));
 
   await Session.updateOne({ _id: session._id }, { $pull: { participants: users[1]._id } });
