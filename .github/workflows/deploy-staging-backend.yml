@@ -37,7 +37,7 @@ jobs:
       - name: Configure AWS credentials through GitHub OIDC
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: arn:aws:iam::545595342317:role/FieldDayGitHubDeployRole
+          role-to-assume: arn:aws:iam::545595342317:role/FieldDayGitHubStagingDeployRole
           aws-region: ${{ env.AWS_REGION }}
           allowed-account-ids: '545595342317'
           role-session-name: FieldDayStagingDeploy
