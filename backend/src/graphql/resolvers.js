@@ -555,11 +555,14 @@ function validateRatingSubmission(session, raterId, ratings) {
 // is authoritative because fresh and recent ratings have different weights.
 async function applyRatingToUser(userId, value) {
   const { qualifyingSessions, threshold, durationMs } = SOCIAL_RATING_COOLDOWN;
+  // Mongoose casts `find` filters, but aggregation pipelines are passed to
+  // MongoDB unchanged. Convert GraphQL's string ID before matching ratings.
+  const rateeId = new mongoose.Types.ObjectId(userId);
   const [user, ratings, recentSessionAverages] = await Promise.all([
     User.findById(userId),
     Rating.find({ ratee: userId }).select('value createdAt').lean(),
     Rating.aggregate([
-      { $match: { ratee: userId } },
+      { $match: { ratee: rateeId } },
       { $group: { _id: '$session', average: { $avg: '$value' }, latestAt: { $max: '$createdAt' } } },
       { $sort: { latestAt: -1 } },
       { $limit: qualifyingSessions }
