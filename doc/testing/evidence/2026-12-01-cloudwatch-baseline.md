@@ -20,9 +20,13 @@ The environment is deployed from `main` as
   web stdout logs. Their observed retention is seven days.
 - No CloudWatch metric, composite, or log alarms were configured at the time
   of this check.
-- The `AWS/ElasticBeanstalk` `EnvironmentHealth` metric returned no datapoints
-  for the queried seven-day window. That must be investigated before using the
-  metric for an uptime calculation.
+- The correctly dimensioned `AWS/ElasticBeanstalk` `EnvironmentHealth` metric
+  returned 168 hourly datapoints for the preceding seven days. Most have a
+  minimum and maximum of `0`; three hourly buckets have a maximum of `25` and
+  average of `0.4167` (2026-11-25 13:10 UTC, 2026-11-29 23:10 UTC, and
+  2026-11-30 01:10 UTC). This is a real signal to investigate before
+  calculating or claiming uptime. No `ApplicationRequests5xx` datapoints were
+  returned for the same query window.
 
 ## What this does and does not prove
 

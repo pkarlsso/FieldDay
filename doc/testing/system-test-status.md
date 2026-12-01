@@ -25,7 +25,7 @@ execution evidence.
 
 | Area | Work item | What is still needed |
 | --- | --- | --- |
-| CloudWatch uptime | #542 | Baseline recorded: production is healthy, but the 30-day observation, alarms, and metric-data investigation remain. |
+| CloudWatch uptime | #542 | Baseline recorded: production is currently healthy; investigate three nonzero health buckets, then complete the 30-day observation and alarms. |
 | Cellular discovery timing | #543 | Physical devices, cellular connection, 50-session dataset, timings. |
 | Atlas query profiling | #544 | Isolated/staging dataset and controlled profiler evidence. |
 | OWASP ZAP | #545 | A staging URL, then run the guarded manual workflow and attach the report. |
