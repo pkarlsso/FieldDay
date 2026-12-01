@@ -5,6 +5,7 @@ node_modules/
 .DS_Store
 assets/
 plan.md
+team-scrum.md
 
 .vscode/github-accounts.json
 
