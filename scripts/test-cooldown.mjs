@@ -14,7 +14,7 @@ import SessionRegistration from '../backend/src/models/SessionRegistration.mjs';
 const tag = `cooldown-test-${Date.now()}`;
 const emailFor = (name) => `${tag}-${name}@example.test`;
 const HOUR = 60 * 60 * 1000;
-const COOLDOWN_MS = 48 * HOUR;
+const COOLDOWN_MS = 24 * HOUR;
 
 const server = new ApolloServer({ typeDefs, resolvers });
 await server.start();
@@ -37,7 +37,7 @@ async function blocked(query, variables, currentUser) {
   assert.ok(result.errors, 'expected the request to be blocked by the cooldown');
   const [error] = result.errors;
   assert.equal(error.extensions.code, 'ACCOUNT_COOLDOWN', `expected ACCOUNT_COOLDOWN, got "${error.message}"`);
-  assert.ok(error.message.includes('below 2'), 'the message says why');
+  assert.ok(error.message.includes('last 6 completed sessions'), 'the message says why');
   return new Date(error.extensions.cooldownUntil);
 }
 
@@ -88,19 +88,21 @@ const withinSeconds = (actual, expected, seconds = 60) => Math.abs(actual - expe
 
 try {
   await mongoose.connect(getConfig().mongoUri);
-  const [rater, other, target] = await Promise.all([
-    makeUser('rater'),
-    makeUser('other'),
-    makeUser('target', { totalRatings: 9, ratingSum: 9, socialRating: 1 })
-  ]);
+  const [rater, other, target] = await Promise.all([makeUser('rater'), makeUser('other'), makeUser('target')]);
   const openSession = (await ok(CREATE, { input: input() }, other)).createSession.id;
 
-  // ---- the tenth low rating starts a 2-day cooldown ----------------------
-  const rated = await rate(rater, target, 1);
+  // ---- fewer than six completed sessions never start a cooldown ----------
+  let rated;
+  for (let count = 1; count <= 5; count += 1) {
+    rated = await rate(rater, target, 1);
+    assert.equal(rated.cooldownUntil, null, `${count} completed sessions do not trigger a cooldown`);
+  }
+  // ---- six consecutive 1.0 session outcomes start a one-day cooldown ----
+  rated = await rate(rater, target, 1);
   assert.equal(rated.socialRating, 1);
-  assert.ok(rated.cooldownUntil, 'a rating below 2 starts a cooldown');
-  assert.ok(withinSeconds(rated.cooldownUntil, Date.now() + COOLDOWN_MS), 'the cooldown lasts 2 days');
-  console.log('✓ A rating that drops the social rating below 2 starts a 2-day cooldown');
+  assert.ok(rated.cooldownUntil, 'six 1.0 session outcomes start a cooldown');
+  assert.ok(withinSeconds(rated.cooldownUntil, Date.now() + COOLDOWN_MS), 'the cooldown lasts one day');
+  console.log('✓ Six consecutive 1.0 session outcomes start a 24-hour cooldown');
 
   // ---- create and join are blocked -------------------------------------
   // `rated` is the user as the server loads them for a signed-in request.
@@ -137,26 +139,10 @@ try {
   await ok(JOIN, { s: openSession }, expired);
   console.log('✓ Create and join work again once the cooldown has ended');
 
-  // A rating that raises the average (still under 2) doesn't start a new one.
+  // A better result breaks the six-session streak and cannot restart it.
   const raised = await rate(rater, target, 2);
-  assert.ok(raised.socialRating < 2);
-  assert.ok(raised.cooldownUntil < new Date(), 'a rating that raises the average starts no cooldown');
-  // One that pulls it down again does.
-  const lowered = await rate(rater, target, 1);
-  assert.ok(lowered.cooldownUntil > new Date(), 'a new drop starts a new cooldown');
-  console.log('✓ After expiry, only a rating that lowers the average again restarts the cooldown');
-
-  // ---- the warm-up threshold ---------------------------------------------
-  async function startsCooldown(name, ratingSum, totalRatings, value) {
-    const socialRating = totalRatings ? Math.round((ratingSum / totalRatings) * 10) / 10 : 0;
-    const user = await makeUser(name, { ratingSum, totalRatings, socialRating });
-    const after = await rate(rater, user, value);
-    return { rating: after.socialRating, cooldown: Boolean(after.cooldownUntil) };
-  }
-  assert.deepEqual(await startsCooldown('before-warmup', 0, 0, 1), { rating: 1, cooldown: false }, 'the first rating does not start a cooldown');
-  assert.deepEqual(await startsCooldown('ninth-rating', 8, 8, 1), { rating: 1, cooldown: false }, 'nine ratings do not start a cooldown');
-  assert.deepEqual(await startsCooldown('tenth-rating', 9, 9, 1), { rating: 1, cooldown: true }, 'the tenth low rating starts a cooldown');
-  console.log('✓ Low ratings do not affect cooldown access until the tenth rating');
+  assert.ok(raised.cooldownUntil < new Date(), 'a non-1.0 session result starts no new cooldown');
+  console.log('✓ A better completed-session outcome breaks the restriction streak');
 
   console.log('Cooldown tests passed');
 } catch (error) {
