@@ -20,12 +20,14 @@ jobs:
     if: inputs.confirmed_safe_target == 'SCAN_STAGING'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      TARGET_URL: ${{ inputs.target_url }}
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Reject production or ambiguous targets
-        run: node scripts/assert-staging-target.mjs '${{ inputs.target_url }}'
+        run: node scripts/assert-staging-target.mjs "$TARGET_URL"
 
       - name: Run non-destructive ZAP baseline scan
         run: |
@@ -33,7 +35,7 @@ jobs:
           docker run --rm \
             -v "$PWD/zap-report:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
-            zap-baseline.py -t '${{ inputs.target_url }}' -r report.html -J report.json -I
+            zap-baseline.py -t "$TARGET_URL" -r report.html -J report.json -I
 
       - name: Upload scan report
         uses: actions/upload-artifact@v4
