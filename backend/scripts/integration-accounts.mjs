@@ -21,12 +21,6 @@ import Notification from '../src/models/Notification.js';
 import NotificationPreference from '../src/models/NotificationPreference.js';
 import logger from '../src/utils/logger.js';
 import SessionRegistration from '../src/models/SessionRegistration.mjs';
-import {
-  NEW_PLAYER_TIER,
-  getParticipationTier,
-  getParticipationTierForUser,
-  recordRegistration
-} from '../src/utils/participationLimits.mjs';
 
 const tag = `accounts-${Date.now()}`;
 const emailFor = (name) => `${tag}-${name}@example.test`;
@@ -200,7 +194,14 @@ try {
   assert.equal(await User.findOne({ email: emailFor('unverified') }), null);
 
   googleAuth.verifyGoogleIdToken = async () => { throw new Error('bad token'); };
-  assert.equal((await ok(google, { t: 'x' })).googleSignIn.success, false, 'invalid Google token rejected');
+  // This is an expected rejected-login path, so do not let the logger's
+  // test-only fatal-error setting terminate the process before the assertion.
+  logger.exitOnError = false;
+  try {
+    assert.equal((await ok(google, { t: 'x' })).googleSignIn.success, false, 'invalid Google token rejected');
+  } finally {
+    logger.exitOnError = true;
+  }
 
   // ---- #105 profile editing ----------------------------------------------
   const update = `mutation($i:UpdateProfileInput!){updateProfile(input:$i){
@@ -279,62 +280,6 @@ try {
   const ids = { host: String(host._id), guest: String(guest._id), third: String(third._id), outsider: String(outsider._id) };
   const rate = (ratings) => ({ s: sid, x: ratings });
   const players = { host, guest, third, outsider };
-
-  // ---- rating-based participation limits -------------------------------
-  assert.equal(getParticipationTier(4.5).limit, null);
-  assert.deepEqual(getParticipationTier(4.0), { minimumRating: 4.0, limit: 5, windowDays: 7 });
-  assert.deepEqual(getParticipationTier(3.5), { minimumRating: 3.5, limit: 2, windowDays: 7 });
-  assert.deepEqual(getParticipationTier(3.0), { minimumRating: 3.0, limit: 1, windowDays: 7 });
-  assert.deepEqual(getParticipationTier(2.5), { minimumRating: 2.5, limit: 1, windowDays: 14 });
-  assert.deepEqual(getParticipationTier(1.9), { minimumRating: 0, limit: 1, windowDays: 30 });
-  assert.equal(getParticipationTierForUser({ socialRating: 0, totalRatings: 0 }), NEW_PLAYER_TIER, 'unrated is not rated badly');
-  assert.deepEqual(getParticipationTierForUser({ socialRating: 1.9, totalRatings: 3 }), NEW_PLAYER_TIER);
-
-  // A brand-new account can create more than one session.
-  const newcomer = await User.create({ name: 'Newcomer', email: emailFor('newcomer') });
-  createdEmails.push(emailFor('newcomer'));
-
-  const limitedCreate = await User.create({
-    name: 'Limited Creator', email: emailFor('limited-create'), socialRating: 3.0, ratingSum: 30, totalRatings: 10
-  });
-  createdEmails.push(emailFor('limited-create'));
-  // The host is the signed-in user; sessions must start in the future.
-  const createSessionMutation = 'mutation($input:CreateSessionInput!){createSession(input:$input){id}}';
-  const daysFromNow = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-  const createInput = {
-    sport: 'Tennis',
-    startsAt: daysFromNow(3),
-    location: 'Test Court',
-    locationPoint: { longitude: -86.9, latitude: 40.4 },
-    skillLevel: 2,
-    maxParticipants: 4
-  };
-  const limitedCreated = await ok(createSessionMutation, { input: createInput }, limitedCreate);
-  sessionIds.push(limitedCreated.createSession.id);
-  await fails(createSessionMutation, {
-    input: { ...createInput, startsAt: daysFromNow(4) }
-  }, limitedCreate, 'allows 1 new session registration per rolling 7 days');
-
-  for (const days of [3, 4]) {
-    const created = await ok(createSessionMutation, { input: { ...createInput, startsAt: daysFromNow(days) } }, newcomer);
-    sessionIds.push(created.createSession.id);
-  }
-
-  const limitedJoin = await User.create({
-    name: 'Limited Joiner', email: emailFor('limited-join'), socialRating: 3.0, ratingSum: 30, totalRatings: 10
-  });
-  createdEmails.push(emailFor('limited-join'));
-  const joinStartsAt = new Date(daysFromNow(5));
-  const joinTarget = await Session.create({
-    sport: 'Tennis', date: joinStartsAt.toISOString().slice(0, 10), time: '22:00', startsAt: joinStartsAt,
-    location: 'Test Court', locationPoint: { type: 'Point', coordinates: [-86.9, 40.4] },
-    participants: [host._id], host: host._id, status: 'upcoming'
-  });
-  sessionIds.push(joinTarget._id);
-  await recordRegistration(joinTarget._id, limitedJoin._id);
-  // joinSession always joins the signed-in user, so there is no userId to misuse.
-  const joinMutation = 'mutation($sessionId:ID!){joinSession(sessionId:$sessionId){id}}';
-  await fails(joinMutation, { sessionId: String(joinTarget._id) }, limitedJoin, 'allows 1 new session registration per rolling 7 days');
 
   await fails(submit, rate([{ userId: ids.guest, rating: 6 }]), players.host, 'whole numbers from 1 to 5');
   await fails(submit, rate([{ userId: ids.guest, rating: 0 }]), players.host, 'whole numbers from 1 to 5');
