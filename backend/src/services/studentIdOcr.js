@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 // OCR runs inside the FieldDay backend process. It receives a checked image
 // buffer, returns plain text to the caller, and does not write an image or the
 // recognized text to MongoDB, object storage, logs, or Gorse.
@@ -17,7 +20,12 @@ export async function readStudentIdText(imageBytes) {
   // Keep one English model per backend process. This avoids repeatedly
   // downloading/loading language data for each card while the source image is
   // still supplied per request and discarded by the caller.
-  workerPromise ||= import('tesseract.js').then(({ createWorker }) => createWorker('eng', undefined, { logger: () => {} }));
+  workerPromise ||= import('tesseract.js').then(({ createWorker }) => createWorker('eng', undefined, {
+    logger: () => {},
+    // Language data is not user evidence, but it still belongs in ephemeral
+    // server storage rather than the application checkout.
+    cachePath: join(tmpdir(), 'fieldday-tesseract')
+  }));
   const job = recognitionQueue.then(async () => {
     const worker = await workerPromise;
     const result = await withTimeout(worker.recognize(imageBytes));
