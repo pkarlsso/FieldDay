@@ -13,11 +13,24 @@ execution evidence.
   local realtime regressions run in the GitHub Actions backend test job.
 - The deployed production health endpoint returned HTTP 200 and successfully
   negotiated a trusted TLS 1.2 connection on 2026-12-01. This is a transport
-  partial pass, not proof of Atlas encryption at rest; see
-  [TLS evidence](evidence/2026-12-01-api-health-tls.md).
-- Local realtime coverage includes WebSocket and long-polling transport,
-  roster-event delivery, reconnect/refetch behavior, capacity races, and
-  private-session event audiences. It is not a deployed high-volume chat test.
+  check; the separate staging endpoint negotiated TLS 1.3. Atlas console and
+  vendor evidence now complete the stated Atlas encryption/TLS criterion in
+  [PR #557](https://github.com/pkarlsso/FieldDay/pull/557). That does not
+  include secret rotation or customer-managed keys.
+- The production Elastic Beanstalk environment is currently `Ok` on one
+  instance, with about 63 days of observed instance runtime and zero configured
+  CloudWatch alarms. Short 4xx-driven health transitions mean this is not yet a
+  defensible 30-day availability result; see [CloudWatch evidence](evidence/2026-12-01-cloudwatch-baseline.md).
+- Guarded staging k6 evidence in [PR #476](https://github.com/pkarlsso/FieldDay/pull/476)
+  includes a two-minute 25-VU read-only run: 1,240 iterations, 2,480 requests,
+  3,720/3,720 checks passing, 0% failures, 54.53 ms HTTP p95, and 58.16 ms
+  discovery p95. This is not a 1,000-user capacity claim.
+- CI-backed local Socket.IO evidence in [PR #556](https://github.com/pkarlsso/FieldDay/pull/556)
+  covers 10 joined recipients, 100 ordered messages, reconnect/history, and
+  unauthorized access rejection. It is not yet a deployed mobile-network test.
+- A guarded non-destructive ZAP baseline completed against staging and found no
+  Critical alert. CSP, Permissions-Policy, HSTS, and `X-Powered-By` findings
+  are documented; remediation is [PR #560](https://github.com/pkarlsso/FieldDay/pull/560).
 - iOS/TestFlight and manual reports exist for selected core workflows. See the
   [testing README](README.md) and inventory evidence links.
 
@@ -25,13 +38,13 @@ execution evidence.
 
 | Area | Work item | What is still needed |
 | --- | --- | --- |
-| CloudWatch uptime | #542 | Baseline recorded: production is currently healthy; investigate three nonzero health buckets, then complete the 30-day observation and alarms. |
+| CloudWatch uptime | #542 | Baseline recorded: one production instance is `Ok`; investigate 4xx-derived health noise, configure alarms, then complete the 30-day observation. |
 | Cellular discovery timing | #543 | Physical devices, cellular connection, 50-session dataset, timings. |
-| Atlas query profiling | #544 | Isolated/staging dataset and controlled profiler evidence. |
-| OWASP ZAP | #545 | A staging URL, then run the guarded manual workflow and attach the report. |
-| Socket.IO delivery/load/reconnect | #546 | Authenticated staging harness and timing/order evidence. |
-| Socket.IO authorization | #547 | Controlled unauthorized-client test evidence. |
-| TLS, Atlas encryption, secret handling | #548 | Console and endpoint scan evidence. |
+| Atlas query profiling | #544 | The active Free-tier Atlas cluster exposes Query Diagnostics as an upgrade-only feature; use an approved paid/dedicated staging cluster or an alternative accepted measurement method. |
+| OWASP ZAP | #545 | Baseline evidence exists. Merge/deploy #560, repeat baseline, then plan an authenticated staging scan with disposable accounts. |
+| Socket.IO delivery/load/reconnect | #546 | Local integration evidence exists. Add authenticated staging/mobile timing evidence if the requirement needs a deployed result. |
+| Socket.IO authorization | #547 | Local authorization evidence exists. Add staging evidence only if the requirement explicitly needs it. |
+| TLS, Atlas encryption, secret handling | #548 | Encryption/TLS criterion is complete. Secret rotation, least privilege, backups, and customer-managed keys remain separate review items. |
 | Usability and SUS | #549 | Moderated first-time-user sessions and anonymized results. |
 | Remote push/reminder timing | #550 | Physical TestFlight-capable device and a scheduled controlled session. |
 
