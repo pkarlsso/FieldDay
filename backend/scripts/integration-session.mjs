@@ -60,8 +60,21 @@ try {
   for (const user of [host, guest, overflowGuest]) tokens.set(user, await createAuthSession(user._id));
 
   await expectGraphqlError(CREATE, { input: input() }, null, 'must be signed in');
+  const { sport: _sport, ...withoutSport } = input();
+  const { startsAt: _startsAt, ...withoutStart } = input();
+  const { location: _location, ...withoutLocation } = input();
+  await expectGraphqlError(CREATE, { input: withoutSport }, host, 'Field "sport" of required type "String!" was not provided');
+  await expectGraphqlError(CREATE, { input: withoutStart }, host, 'Field "startsAt" of required type "String!" was not provided');
+  await expectGraphqlError(CREATE, { input: withoutLocation }, host, 'Field "location" of required type "String!" was not provided');
+  await expectGraphqlError(CREATE, { input: input({ sport: '   ' }) }, host, 'Sport cannot be empty');
+  await expectGraphqlError(CREATE, { input: input({ location: '   ' }) }, host, 'Location cannot be empty');
   await expectGraphqlError(CREATE, { input: input({ startsAt: 'not-a-date' }) }, host, 'startsAt must be a valid ISO date');
+  await expectGraphqlError(CREATE, { input: input({ endsAt: new Date(startsAt.getTime() - 60_000).toISOString() }) }, host, 'The end time must be after the start time');
   await expectGraphqlError(CREATE, { input: input({ locationPoint: { longitude: -200, latitude: 40.4259 } }) }, host, 'locationPoint coordinates are out of range');
+  await expectGraphqlError(CREATE, { input: input({ maxParticipants: 1 }) }, host, 'Maximum players must be a whole number from 2 to 50');
+  await expectGraphqlError(CREATE, { input: input({ maxParticipants: 51 }) }, host, 'Maximum players must be a whole number from 2 to 50');
+  await expectGraphqlError(CREATE, { input: input({ maxParticipants: 2.5 }) }, host, 'Maximum players must be a whole number from 2 to 50');
+  if (await Session.countDocuments({ host: host._id }) !== 0) throw new Error('invalid session input was persisted');
 
   const created = await graphql(CREATE, { input: input() }, host);
   sessionId = created.createSession.id;
