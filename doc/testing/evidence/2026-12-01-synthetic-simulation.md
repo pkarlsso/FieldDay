@@ -15,10 +15,22 @@ The passing run used for this evidence is
 Its runner, MongoDB data, local Gorse container, and backend process are
 discarded after the job.
 
+## Local wall-clock measurement
+
+On 2026-12-01, the same simulation ran against a disposable local MongoDB 7
+database through its in-process GraphQL harness. Its 30 session-creation calls
+completed in **128 ms** wall-clock time. This validates that the newly emitted
+`sessionCreation.elapsedMs` field is populated; it is not an HTTP/API latency
+measurement, a CI benchmark, or proof of the separate 50-session/three-second
+acceptance requirement.
+
 ## Assertions currently enforced
 
 - 30 users complete email sign-up/verification and save a basic profile.
 - Each user creates one future session, producing 30 sessions.
+- The session-creation phase emits a wall-clock duration in the structured
+  simulation result on every run. This is an observed 30-session regression
+  metric, not an acceptance threshold.
 - Each user joins another user's session, sends a friend request, and alternating
   requests are accepted.
 - The script asserts an in-app friend-request notification exists.
@@ -31,7 +43,8 @@ discarded after the job.
 
 ## Scope limitations
 
-This is a regression smoke test, not production load testing. It does not test
-50-session/three-second discovery, 1,000 concurrent users, p95 latency, exact
-radius exclusion, skill filtering, mobile maps, public Gorse connectivity, or
-whether a learned ranking changes quality over time.
+This is a regression smoke test, not production load testing. It does not prove
+the separate 50-session/three-second discovery requirement, 1,000 concurrent
+users, p95 latency, exact radius exclusion, skill filtering, mobile maps,
+public Gorse connectivity, or whether a learned ranking changes quality over
+time.
