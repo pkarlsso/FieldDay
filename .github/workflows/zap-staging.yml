@@ -1,0 +1,43 @@
+name: System Test / OWASP ZAP Staging Scan
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: HTTPS staging API URL to scan; production is blocked by the guard.
+        required: true
+        type: string
+      confirmed_safe_target:
+        description: Type SCAN_STAGING to confirm this is an approved non-production target.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  zap-baseline:
+    if: inputs.confirmed_safe_target == 'SCAN_STAGING'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Reject production or ambiguous targets
+        run: node scripts/assert-staging-target.mjs '${{ inputs.target_url }}'
+
+      - name: Run non-destructive ZAP baseline scan
+        run: |
+          mkdir -p zap-report
+          docker run --rm \
+            -v "$PWD/zap-report:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t '${{ inputs.target_url }}' -r report.html -J report.json -I
+
+      - name: Upload scan report
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-staging-report
+          path: zap-report/
+          if-no-files-found: error
