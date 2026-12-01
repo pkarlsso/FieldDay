@@ -12,6 +12,16 @@ On 2026-12-01, GitHub Actions passed the full PR workflow for:
   SBOM, CodeQL, Semgrep, and workflow audits.
 - [PR #466](https://github.com/pkarlsso/FieldDay/pull/466): the same required
   checks, including the MongoDB-backed backend test.
+- [PR #467](https://github.com/pkarlsso/FieldDay/pull/467): the same required
+  checks, including the revised cooldown integration coverage.
+- [PR #469](https://github.com/pkarlsso/FieldDay/pull/469): the same required
+  checks, including university-email challenge integration coverage.
+- [PR #475](https://github.com/pkarlsso/FieldDay/pull/475): the same required
+  checks, including image-message validation and cleanup coverage.
+- [PR #476](https://github.com/pkarlsso/FieldDay/pull/476): the same required
+  checks, including lint of the guarded k6 scenario.
+- [PR #477](https://github.com/pkarlsso/FieldDay/pull/477): the same required
+  checks, including display-name validation coverage.
 
 The backend test job uses an isolated MongoDB 7 service container. It starts
 the backend, checks `/health`, then runs HTTP/integration scripts. The frontend
@@ -19,15 +29,44 @@ job exports web, iOS, and Android bundles. These results are more reliable than
 a developer's local machine because they run from locked dependencies on a
 fresh runner.
 
+## Local stacked-branch validation
+
+On 2026-12-01, the combined university-email and student-only-session branch
+was run locally from its locked dependencies with:
+
+```bash
+npm run check:backend && npm run lint && npm run build
+```
+
+Observed result: backend syntax, GraphQL schema, and model loading passed;
+lint completed with three pre-existing `logger.cjs` `require()` warnings and
+no errors; Expo exported web, iOS, and Android bundles successfully. This
+checks [PR #470](https://github.com/pkarlsso/FieldDay/pull/470) together with
+its parent, [PR #469](https://github.com/pkarlsso/FieldDay/pull/469). PR #470
+is intentionally stacked on #469, so GitHub currently shows only the
+branch-appropriate security checks until #469 merges and #470 is retargeted
+to `dev`; it must receive the full CI workflow then.
+
+## Native launch smoke test
+
+On 2026-12-01, the chat-media branch built successfully with
+`npx expo run:ios --device "FieldDay iPhone 18 Pro"` and launched to the
+FieldDay Create Account screen in the iOS 27.2 simulator. This confirms the
+debug app booted without a launch crash. It is **not** an authenticated
+chat/media acceptance test: a dedicated test account and its verification
+code are still required for that manual flow.
+
 ## Current open verification work
 
-- PR #467 changes the cooldown policy and must pass its Mongo-backed
-  `test:cooldown` scenario before TC-FR8-01 is marked complete.
-- University-email verification, student-only sessions, media messages,
-  Android device smoke tests, Gorse learned-ranking validation, and production
-  load testing are not complete yet.
+- PR #467's CI is green, but a merged-build/device cooldown observation is
+  still required before the manual acceptance row is complete.
+- Student-only sessions and the university-email UI remain stacked on #469;
+  they need a full CI run after retargeting to `dev`.
+- Android device smoke tests, deployed-Gorse learned-ranking validation, and
+  production-scale load testing are not complete yet.
 - A k6 load test must target a dedicated staging environment with an approved
-  traffic/cost limit. Do not point a high-concurrency test at production.
+  traffic/cost limit. The new k6 script refuses the known production URL. Do
+  not point a high-concurrency test at production.
 
 ## Evidence format for every remaining test
 
