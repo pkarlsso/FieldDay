@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 // the server decides what the bytes are and who owns them.
 const mediaSchema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-  purpose: { type: String, enum: ['profile-photo'], required: true },
+  purpose: { type: String, enum: ['profile-photo', 'chat-image'], required: true },
   contentType: { type: String, enum: ['image/jpeg', 'image/png', 'image/webp'], required: true },
   data: { type: Buffer, required: true },
   createdAt: { type: Date, default: Date.now },

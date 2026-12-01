@@ -4,6 +4,7 @@ import User from '../src/models/User.js';
 import Session from '../src/models/Session.js';
 import Conversation from '../src/models/Conversation.js';
 import Message from '../src/models/Message.js';
+import Media from '../src/models/Media.js';
 import AuthSession from '../src/models/AuthSession.js';
 import * as authSessions from '../src/utils/authSession.js';
 
@@ -33,9 +34,11 @@ async function expectError(query, variables, token, expected) {
 }
 
 const conversationsQuery = 'query { getConversations { id } }';
-const sendMutation = 'mutation($conversationId:ID!,$body:String!,$clientMessageId:String!){sendMessage(conversationId:$conversationId,body:$body,clientMessageId:$clientMessageId){id body sender{id}}}';
-const messagesQuery = 'query($conversationId:ID!){getConversationMessages(conversationId:$conversationId){messages{id body sender{id}}}}';
+const sendMutation = 'mutation($conversationId:ID!,$body:String!,$imageId:ID,$clientMessageId:String!){sendMessage(conversationId:$conversationId,body:$body,imageId:$imageId,clientMessageId:$clientMessageId){id body image sender{id}}}';
+const messagesQuery = 'query($conversationId:ID!){getConversationMessages(conversationId:$conversationId){messages{id body image sender{id}}}}';
 const highlightMutation = 'mutation($messageId:ID!){toggleMessageHighlight(messageId:$messageId){id highlighted}}';
+const uploadImageMutation = 'mutation($conversationId:ID!,$image:String!){uploadChatImage(conversationId:$conversationId,image:$image){id}}';
+const tinyJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAH/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAEFAqf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAEDAQE/Aaf/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oACAECAQE/Aaf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAY/Ar//xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAE/IV//2gAMAwEAAgADAAAAEP/EABQRAQAAAAAAAAAAAAAAAAAAABD/2gAIAQMBAT8QH//EABQRAQAAAAAAAAAAAAAAAAAAABD/2gAIAQIBAT8QH//EABQQAQAAAAAAAAAAAAAAAAAAABD/2gAIAQEAAT8QH//Z';
 
 try {
   await mongoose.connect(getConfig().mongoUri);
@@ -64,17 +67,21 @@ try {
   const highlighted = await graphql(highlightMutation, { messageId: first.sendMessage.id }, tokens.get(String(users[0]._id)));
   if (!highlighted.toggleMessageHighlight.highlighted) throw new Error('participant could not highlight a message');
   await expectError(highlightMutation, { messageId: first.sendMessage.id }, tokens.get(String(users[2]._id)), 'cannot access');
+  await expectError(uploadImageMutation, { conversationId, image: tinyJpeg }, tokens.get(String(users[2]._id)), 'cannot access');
+  const uploaded = await graphql(uploadImageMutation, { conversationId, image: tinyJpeg }, tokens.get(String(users[0]._id)));
+  const imageMessage = await graphql(sendMutation, { conversationId, body: '', imageId: uploaded.uploadChatImage.id, clientMessageId: 'image-1' }, tokens.get(String(users[0]._id)));
+  if (!imageMessage.sendMessage.image?.startsWith('data:image/jpeg')) throw new Error('sent chat image was not returned');
   await expectError(sendMutation, { conversationId, body: 'Unauthorized', clientMessageId: 'outsider-1' }, tokens.get(String(users[2]._id)), 'cannot access');
 
   await Session.updateOne({ _id: session._id }, { $addToSet: { participants: users[2]._id } });
   const lateJoinerHistory = await graphql(messagesQuery, { conversationId }, tokens.get(String(users[2]._id)));
-  if (lateJoinerHistory.getConversationMessages.messages.length !== 1) throw new Error('late joiner could not read session chat');
+  if (lateJoinerHistory.getConversationMessages.messages.length !== 2 || !lateJoinerHistory.getConversationMessages.messages.some(({ image }) => image?.startsWith('data:image/jpeg'))) throw new Error('late joiner could not read chat image history');
   await graphql(sendMutation, { conversationId, body: 'I just joined', clientMessageId: 'late-joiner-1' }, tokens.get(String(users[2]._id)));
 
   await Session.updateOne({ _id: session._id }, { $pull: { participants: users[1]._id } });
   await expectError(sendMutation, { conversationId, body: 'I left', clientMessageId: 'former-1' }, tokens.get(String(users[1]._id)), 'no longer send');
   const history = await graphql(messagesQuery, { conversationId }, tokens.get(String(users[1]._id)));
-  if (history.getConversationMessages.messages.length !== 2) throw new Error('former participant lost read access');
+  if (history.getConversationMessages.messages.length !== 3) throw new Error('former participant lost read access');
   // #359: a session chat leaves the chat list once you leave the session.
   const formerList = await graphql(conversationsQuery, {}, tokens.get(String(users[1]._id)));
   if (formerList.getConversations.some(({ id }) => id === conversationId)) throw new Error('a left session chat is still listed');
@@ -86,11 +93,12 @@ try {
   await Session.updateOne({ _id: session._id }, { $set: { endsAt: new Date(Date.now() - (49 * 60 * 60 * 1000)) } });
   await expectError(sendMutation, { conversationId, body: 'Too late', clientMessageId: 'expired-1' }, tokens.get(String(users[0]._id)), 'no longer send');
   const archived = await graphql(messagesQuery, { conversationId }, tokens.get(String(users[0]._id)));
-  if (archived.getConversationMessages.messages.length !== 2) throw new Error('expired session chat did not preserve history');
+  if (archived.getConversationMessages.messages.length !== 3) throw new Error('expired session chat did not preserve history');
 
   process.stdout.write('Integration chat test passed: authorization -> persistence -> retry -> two-day read-only archive\n');
 } finally {
   if (conversationId) await Message.deleteMany({ conversation: conversationId });
+  if (users.length) await Media.deleteMany({ owner: { $in: users.map(({ _id }) => _id) } });
   if (session) await Session.deleteOne({ _id: session._id });
   if (conversationId) await Conversation.deleteOne({ _id: conversationId });
   if (users.length) {

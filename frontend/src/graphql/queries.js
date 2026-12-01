@@ -100,7 +100,7 @@ export const GET_CONVERSATIONS = `
       id kind sessionId name unreadCount lastMessageAt canSend sendUntil
       ${CONVERSATION_SESSION_FIELDS}
       participants { id name profilePicture }
-      messages { id conversationId body createdAt mine read highlighted sender { id name profilePicture } }
+      messages { id conversationId body image createdAt mine read highlighted sender { id name profilePicture } }
     }
   }
 `;
@@ -119,7 +119,7 @@ export const GET_CONVERSATION_MESSAGES = `
   query GetConversationMessages($conversationId: ID!, $cursor: String, $limit: Int) {
     getConversationMessages(conversationId: $conversationId, cursor: $cursor, limit: $limit) {
       nextCursor
-      messages { id conversationId body createdAt mine read highlighted sender { id name profilePicture } }
+      messages { id conversationId body image createdAt mine read highlighted sender { id name profilePicture } }
     }
   }
 `;
@@ -129,15 +129,21 @@ export const GET_OR_CREATE_DIRECT_CONVERSATION = `
     getOrCreateDirectConversation(friendId: $friendId) {
       id kind sessionId name unreadCount lastMessageAt
       participants { id name profilePicture }
-      messages { id conversationId body createdAt mine read highlighted sender { id name profilePicture } }
+      messages { id conversationId body image createdAt mine read highlighted sender { id name profilePicture } }
     }
   }
 `;
 
+export const UPLOAD_CHAT_IMAGE = `
+  mutation UploadChatImage($conversationId: ID!, $image: String!) {
+    uploadChatImage(conversationId: $conversationId, image: $image) { id }
+  }
+`;
+
 export const SEND_MESSAGE = `
-  mutation SendMessage($conversationId: ID!, $body: String!, $clientMessageId: String!) {
-    sendMessage(conversationId: $conversationId, body: $body, clientMessageId: $clientMessageId) {
-      id conversationId body createdAt mine read highlighted sender { id name profilePicture }
+  mutation SendMessage($conversationId: ID!, $body: String!, $imageId: ID, $clientMessageId: String!) {
+    sendMessage(conversationId: $conversationId, body: $body, imageId: $imageId, clientMessageId: $clientMessageId) {
+      id conversationId body image createdAt mine read highlighted sender { id name profilePicture }
     }
   }
 `;
@@ -145,7 +151,7 @@ export const SEND_MESSAGE = `
 export const TOGGLE_MESSAGE_HIGHLIGHT = `
   mutation ToggleMessageHighlight($messageId: ID!) {
     toggleMessageHighlight(messageId: $messageId) {
-      id conversationId body createdAt mine read highlighted sender { id name profilePicture }
+      id conversationId body image createdAt mine read highlighted sender { id name profilePicture }
     }
   }
 `;
