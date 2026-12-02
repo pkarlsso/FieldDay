@@ -8,11 +8,11 @@ const QUERY = `
     me {
       id name bio hometown profilePicture socialRating totalRatings cooldownUntil
       universityEmailVerified universityEmailVerifiedAt
-      studentVerificationStatus studentVerificationVerifiedAt
+      studentVerificationStatus studentVerificationVerifiedAt studentVerified
       profileComplete profileSetupMissing
       sportSkills { sport skillLevel }
       availability { day periods }
-      friends { id name profilePicture socialRating sports }
+      friends { id name profilePicture socialRating sports studentVerified }
     }
   }
 `;

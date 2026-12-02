@@ -19,6 +19,9 @@ const typeDefs = `#graphql
     # image, OCR text, card number, or university email address.
     studentVerificationStatus: String
     studentVerificationVerifiedAt: String
+    # A public badge only after the verified .edu + student-card name match.
+    # No university email, card image, OCR text, or verification date is public.
+    studentVerified: Boolean!
     friends: [User]
     # When the user's cooldown ends (FR-8): their social rating dropped below 2,
     # so they can't create or join sessions until then. Only the signed-in user
@@ -68,6 +71,8 @@ const typeDefs = `#graphql
     sportSkills: [SportSkill!]!
     socialRating: Float
     totalRatings: Int
+    # Public yes/no badge for completed student verification only.
+    studentVerified: Boolean!
   }
 
   type FriendRequest {

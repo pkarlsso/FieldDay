@@ -137,7 +137,7 @@ function assertNotInCooldown(user) {
 }
 
 // profilePhoto is needed to resolve uploaded photos; sportSkills for `sports`.
-const PUBLIC_USER_FIELDS = 'name bio hometown profilePicture profilePhoto sports sportSkills skillLevel socialRating totalRatings';
+const PUBLIC_USER_FIELDS = 'name bio hometown profilePicture profilePhoto sports sportSkills skillLevel socialRating totalRatings studentVerificationStatus';
 
 function publicUserQuery(id) {
   return User.findById(id).select(PUBLIC_USER_FIELDS);
@@ -1111,6 +1111,7 @@ const resolvers = {
     sportSkills: (user) => sportSkillsOf(user),
     availability: (user) => user.availability || [],
     profilePicture: (user, _, context) => profilePictureOf(user, context),
+    studentVerified: (user) => user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED',
     profileComplete: (user) => profileSetupMissing(user).length === 0,
     profileSetupMissing: (user) => profileSetupMissing(user)
   },
@@ -1126,7 +1127,8 @@ const resolvers = {
     profilePicture: (user, _, context) => profilePictureOf(user, context),
     sports: (user) => sportSkillsOf(user).map(({ sport }) => sport),
     sportSkills: (user) => sportSkillsOf(user),
-    totalRatings: (user) => user.totalRatings || 0
+    totalRatings: (user) => user.totalRatings || 0,
+    studentVerified: (user) => user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED'
   },
 
   FriendRequest: {
