@@ -184,7 +184,7 @@ export default function ProfileScreen({ navigation }) {
           </View>
           {user.universityEmailVerified ? (
             <Text style={{ color: colors.text, lineHeight: 20 }}>
-              Verified for {user.universityEmail}. This confirms you control this university email address.
+              Your university email is verified. This confirms you control a university email address.
             </Text>
           ) : (
             <>
