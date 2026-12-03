@@ -119,7 +119,7 @@
     "supplier": {
       "name": "FieldDay"
     },
-    "timestamp": "2026-12-03T19:32:09.320Z"
+    "timestamp": "2026-12-03T19:42:44.080Z"
   },
   "components": [
     {
@@ -12779,6 +12779,59 @@
     },
     {
       "type": "library",
+      "name": "linux-x64-musl",
+      "group": "@node-datachannel",
+      "version": "0.33.6",
+      "bom-ref": "FieldDay|@node-datachannel/linux-x64-musl@0.33.6",
+      "description": "Prebuilt native binary for node-datachannel (linux-x64-musl/alpine)",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MPL 2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40node-datachannel/linux-x64-musl@0.33.6",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@node-datachannel/linux-x64-musl/-/linux-x64-musl-0.33.6.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "76558fe3270e26b4c097d52fc46a1fab4cf03e197a880af56f465c0548037dbd825e66dc2560af83a3ac27abbc055495e3578d5c02e6691a54d30b6d6acfdfd6"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        },
+        {
+          "url": "https://github.com/murat-dogan/node-datachannel/issues",
+          "type": "issue-tracker",
+          "comment": "as detected from PackageJson property \"bugs.url\""
+        },
+        {
+          "url": "git+https://github.com/murat-dogan/node-datachannel.git",
+          "type": "vcs",
+          "comment": "as detected from PackageJson property \"repository.url\""
+        },
+        {
+          "url": "https://github.com/murat-dogan/node-datachannel#readme",
+          "type": "website",
+          "comment": "as detected from PackageJson property \"homepage\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@node-datachannel/linux-x64-musl"
+        }
+      ],
+      "evidence": {}
+    },
+    {
+      "type": "library",
       "name": "noxcturnal-linux-x64-gnu",
       "group": "@noxcturnal",
       "version": "0.1.11",
@@ -23800,8 +23853,8 @@
     {
       "type": "library",
       "name": "engine.io",
-      "version": "6.6.11",
-      "bom-ref": "FieldDay|engine.io@6.6.11",
+      "version": "6.6.13",
+      "bom-ref": "FieldDay|engine.io@6.6.13",
       "author": "Guillermo Rauch",
       "description": "The realtime engine behind Socket.IO. Provides the foundation of a bidirectional connection between client and server",
       "licenses": [
@@ -23812,15 +23865,15 @@
           }
         }
       ],
-      "purl": "pkg:npm/engine.io@6.6.11",
+      "purl": "pkg:npm/engine.io@6.6.13",
       "externalReferences": [
         {
-          "url": "https://registry.npmjs.org/engine.io/-/engine.io-6.6.11.tgz",
+          "url": "https://registry.npmjs.org/engine.io/-/engine.io-6.6.13.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "cf7e261a92e863ff3665b917d4ba8630869fdf08d530f2fa8150baf35403aa79b3276eacca723ca80137d8ff9aed46b39a9259f141ab1487806af8117d7cd8ae"
+              "content": "2a81ac1fbeee71e5353757724c46201d3b0493d684a70ada065cc6b60a61fce8825f9bf74b6ee1feec2a2a2f0ad902f158da070ca584fe35b46d66d0af0c1299"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -23855,8 +23908,8 @@
         {
           "type": "library",
           "name": "ws",
-          "version": "8.21.3",
-          "bom-ref": "FieldDay|engine.io@6.6.11|ws@8.21.3",
+          "version": "8.23.1",
+          "bom-ref": "FieldDay|engine.io@6.6.13|ws@8.23.1",
           "author": "Einar Otto Stangvik",
           "description": "Simple to use, blazing fast and thoroughly tested websocket client and server for Node.js",
           "licenses": [
@@ -23867,15 +23920,15 @@
               }
             }
           ],
-          "purl": "pkg:npm/ws@8.21.3",
+          "purl": "pkg:npm/ws@8.23.1",
           "externalReferences": [
             {
-              "url": "https://registry.npmjs.org/ws/-/ws-8.21.3.tgz",
+              "url": "https://registry.npmjs.org/ws/-/ws-8.23.1.tgz",
               "type": "distribution",
               "hashes": [
                 {
                   "alg": "SHA-512",
-                  "content": "db4d5367f90f5b1a0faff38a5a3aae651d5258a5dcbf1747f9ed71af1f3d6f761b9b32cc1422df9da1b51c52205b324e11667b32fa4afbea1d66e7e0611e7447"
+                  "content": "d6bcd60d237434e8b7b69c201ec404c63591a0a506b630a427681945a691b738582dba0ccad388f698fd3d4ef20a0637edabaa75de0ec8ba1f6436e47ae6663c"
                 }
               ],
               "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -51720,6 +51773,9 @@
       "ref": "FieldDay|@node-datachannel/linux-x64-gnu@0.33.6"
     },
     {
+      "ref": "FieldDay|@node-datachannel/linux-x64-musl@0.33.6"
+    },
+    {
       "ref": "FieldDay|@noxcturnal/noxcturnal-linux-x64-gnu@0.1.11"
     },
     {
@@ -52719,7 +52775,7 @@
       "ref": "FieldDay|engine.io-parser@5.2.3"
     },
     {
-      "ref": "FieldDay|engine.io@6.6.11",
+      "ref": "FieldDay|engine.io@6.6.13",
       "dependsOn": [
         "FieldDay|@types/cors@2.8.19",
         "FieldDay|@types/node@22.20.2",
@@ -52729,11 +52785,11 @@
         "FieldDay|cors@2.8.6",
         "FieldDay|debug@4.4.3",
         "FieldDay|engine.io-parser@5.2.3",
-        "FieldDay|engine.io@6.6.11|ws@8.21.3"
+        "FieldDay|engine.io@6.6.13|ws@8.23.1"
       ]
     },
     {
-      "ref": "FieldDay|engine.io@6.6.11|ws@8.21.3"
+      "ref": "FieldDay|engine.io@6.6.13|ws@8.23.1"
     },
     {
       "ref": "FieldDay|error-stack-parser@2.1.4",
@@ -54097,6 +54153,7 @@
       "ref": "FieldDay|node-datachannel@0.33.6",
       "dependsOn": [
         "FieldDay|@node-datachannel/linux-x64-gnu@0.33.6",
+        "FieldDay|@node-datachannel/linux-x64-musl@0.33.6",
         "FieldDay|detect-libc@2.1.2"
       ]
     },
@@ -54812,7 +54869,7 @@
         "FieldDay|accepts@1.3.8",
         "FieldDay|cors@2.8.6",
         "FieldDay|debug@4.4.3",
-        "FieldDay|engine.io@6.6.11",
+        "FieldDay|engine.io@6.6.13",
         "FieldDay|socket.io-adapter@2.5.8",
         "FieldDay|socket.io-parser@4.2.7"
       ]
