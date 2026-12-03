@@ -13,6 +13,7 @@ import { attachRealtime, startSessionClock } from './realtime.js';
 import Conversation from './models/Conversation.js';
 import Session from './models/Session.js';
 import chatEvents from './utils/chatEvents.js';
+import { configureHttpSecurity } from './utils/httpSecurity.js';
 
 // Requests without an Origin header (native apps, curl) are allowed; browser
 // requests must come from this server or an origin in CSRF_ALLOWED_ORIGINS.
@@ -37,6 +38,7 @@ async function startServer() {
   // Native requests use bearer headers rather than ambient cookies or sessions.
   // nosemgrep: javascript.express.security.audit.express-check-csurf-middleware-usage.express-check-csurf-middleware-usage
   const app = express();
+  configureHttpSecurity(app);
   const { mongoUri, port } = getConfig();
 
   await mongoose.connect(mongoUri);
