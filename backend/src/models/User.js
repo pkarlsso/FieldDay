@@ -2,6 +2,9 @@ import mongoose from 'mongoose';
 
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
+  // Display names are not legal-identity proof. This only limits impersonation
+  // churn after a user has selected the name people see in the app.
+  nameUpdatedAt: { type: Date, default: null },
   email: { type: String, required: true, unique: true },
   bio: { type: String, default: '' },
   hometown: { type: String, default: '' },

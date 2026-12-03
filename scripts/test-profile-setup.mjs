@@ -70,6 +70,10 @@ await runTest(harness, async () => {
     }
   }, await fresh(alice))).updateProfile;
   assert.equal(saved.name, 'Alice Ace');
+
+  await fails(UPDATE, { i: { name: 'person@example.edu' } }, await fresh(alice), 'display name');
+  await fails(UPDATE, { i: { name: 'A' } }, await fresh(alice), 'at least 2');
+  await fails(UPDATE, { i: { name: 'Alice Changed' } }, await fresh(alice), 'change your display name again');
   assert.equal(saved.profilePicture, JPEG, 'the profile shows the uploaded photo');
   assert.deepEqual(saved.availability, [
     { day: 'MON', periods: ['EVENING'] },

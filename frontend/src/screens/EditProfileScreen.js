@@ -288,15 +288,16 @@ export default function EditProfileScreen({ navigation, route }) {
 
         <Card>
           <Text style={styles.sectionTitle}>About you</Text>
-          <Text style={styles.label}>Name or username · required</Text>
+          <Text style={styles.label}>Display name · required</Text>
           <TextInput
             style={styles.input}
             value={name}
             onChangeText={(text) => { setName(text); setError(null); }}
             maxLength={LIMITS.name}
-            placeholder="How should people see you?"
+            placeholder="Use the name teammates know you by"
             placeholderTextColor={colors.muted}
           />
+          <Text style={styles.counter}>Choose carefully: display names can be changed once every 7 days.</Text>
 
           <Text style={styles.label}>Hometown · optional</Text>
           <TextInput

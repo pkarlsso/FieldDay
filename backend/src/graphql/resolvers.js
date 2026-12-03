@@ -39,6 +39,7 @@ import { publishSessionUpdate } from '../realtime.js';
 import { calculateSocialRating, ratingCount } from '../utils/socialRating.mjs';
 
 const PROFILE_LIMITS = { name: 50, bio: 300, hometown: 80, sport: 30, sportCount: 10, pictureChars: 200000 };
+const DISPLAY_NAME_CHANGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const MESSAGE_MAX_LENGTH = 2000;
 const MESSAGE_PAGE_SIZE = 50;
 const SESSION_CHAT_GRACE_MS = 48 * 60 * 60 * 1000;
@@ -299,6 +300,21 @@ function cleanProfileText(value, label, maxLength, { required = false } = {}) {
   if (required && !trimmed) throw new Error(`${label} cannot be empty`);
   if (trimmed.length > maxLength) throw new Error(`${label} must be ${maxLength} characters or fewer`);
   return trimmed;
+}
+
+// A display name remains self-declared; these rules make accidental emails,
+// invisible characters, and rapid identity swapping less likely without
+// excluding international names.
+function cleanDisplayName(value) {
+  const name = cleanProfileText(value, 'Name', PROFILE_LIMITS.name, { required: true });
+  if (name === undefined) return undefined;
+  if (name.length < 2) throw new Error('Name must be at least 2 characters');
+  if (name.includes('@')) throw new Error('Use a display name, not an email address');
+  if ([...name].some((character) => {
+    const code = character.codePointAt(0);
+    return code < 32 || code === 127;
+  })) throw new Error('Name contains unsupported characters');
+  return name.replace(/\s+/g, ' ');
 }
 
 // Merges repeated days, drops empty ones and sorts Monday first, so the stored
@@ -1886,7 +1902,7 @@ const resolvers = {
     updateProfile: async (_, { input }, context) => {
       const user = requireUser(context);
 
-      const name = cleanProfileText(input.name, 'Name', PROFILE_LIMITS.name, { required: true });
+      const name = cleanDisplayName(input.name);
       const bio = cleanProfileText(input.bio, 'Bio', PROFILE_LIMITS.bio);
       const hometown = cleanProfileText(input.hometown, 'Hometown', PROFILE_LIMITS.hometown);
       const sportSkills = input.sportSkills ? cleanSportSkills(input.sportSkills) : undefined;
@@ -1895,7 +1911,14 @@ const resolvers = {
         ? await applyProfilePhoto(user, input.profilePhotoId)
         : null;
 
-      if (name !== undefined) user.name = name;
+      if (name !== undefined && name !== user.name) {
+        const nextAllowedAt = user.nameUpdatedAt && new Date(user.nameUpdatedAt).getTime() + DISPLAY_NAME_CHANGE_COOLDOWN_MS;
+        if (nextAllowedAt && nextAllowedAt > Date.now()) {
+          throw new Error(`You can change your display name again after ${new Date(nextAllowedAt).toISOString()}`);
+        }
+        user.name = name;
+        user.nameUpdatedAt = new Date();
+      }
       if (bio !== undefined) user.bio = bio;
       if (hometown !== undefined) user.hometown = hometown;
       if (availability !== undefined) user.availability = availability;
