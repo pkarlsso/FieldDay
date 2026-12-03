@@ -305,9 +305,11 @@ const typeDefs = `#graphql
     conversationId: ID!
     sender: ChatParticipant!
     body: String!
+    image: String
     createdAt: String!
     mine: Boolean!
     read: Boolean!
+    highlighted: Boolean!
   }
 
   type Conversation {
@@ -321,6 +323,10 @@ const typeDefs = `#graphql
     messages: [Message!]!
     unreadCount: Int!
     lastMessageAt: String
+    # Direct chats are always writable. Session chats are read-only 48 hours
+    # after the session ends, while remaining available as an archive.
+    canSend: Boolean!
+    sendUntil: String
   }
 
   type MessagePage {
@@ -453,9 +459,13 @@ const typeDefs = `#graphql
     # updateProfile(input: { profilePhotoId }). Takes a JPEG, PNG or WebP data
     # URI of at most 150 KB. Uploads that are never saved are deleted after a day.
     uploadProfilePhoto(image: String!): UploadedMedia!
+    # Uploads a JPEG, PNG, or WebP image for one forthcoming chat message.
+    # The upload expires after a day unless sendMessage attaches it.
+    uploadChatImage(conversationId: ID!, image: String!): UploadedMedia!
     updateProfile(input: UpdateProfileInput!): User!
     getOrCreateDirectConversation(friendId: ID!): Conversation!
-    sendMessage(conversationId: ID!, body: String!, clientMessageId: String!): Message!
+    sendMessage(conversationId: ID!, body: String!, imageId: ID, clientMessageId: String!): Message!
+    toggleMessageHighlight(messageId: ID!): Message!
     markConversationRead(conversationId: ID!): Boolean!
     markNotificationRead(id: ID!): Notification!
     markAllNotificationsRead: Int!

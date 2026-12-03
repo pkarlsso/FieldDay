@@ -20,7 +20,7 @@ import { validatePasswordStrength, PASSWORD_REQUIREMENTS, hashPassword, verifyPa
 import { generateCode, hashCode, CODE_TTL_MS, MAX_ATTEMPTS } from '../utils/twoFactor.js';
 import { RESET_CODE_TTL_MS } from '../utils/passwordReset.js';
 import { createNotification, getPreferences } from '../utils/notifications.js';
-import { createMediaLoader, storeProfilePhoto, toDataUri } from '../utils/media.js';
+import { createMediaLoader, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
 import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
@@ -46,6 +46,7 @@ import { calculateSocialRating, ratingCount, SOCIAL_RATING_POLICY } from '../uti
 const PROFILE_LIMITS = { name: 50, bio: 300, hometown: 80, sport: 30, sportCount: 10, pictureChars: 200000 };
 const MESSAGE_MAX_LENGTH = 2000;
 const MESSAGE_PAGE_SIZE = 50;
+const SESSION_CHAT_GRACE_MS = 48 * 60 * 60 * 1000;
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_PERIODS = ['MORNING', 'AFTERNOON', 'EVENING'];
 const MAX_INVITEES = 49;
@@ -207,16 +208,17 @@ async function getAuthorizedConversation(conversationId, user, { allowFormerSess
     if (!isCurrentParticipant && !(allowFormerSession && wasParticipant)) {
       throw new Error('You cannot access this conversation');
     }
-    return { conversation, session, canSend: isCurrentParticipant };
+    const sendUntil = new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS);
+    return { conversation, session, canSend: isCurrentParticipant && new Date() <= sendUntil, sendUntil };
   }
   if (!hasParticipant(conversation, user._id)) throw new Error('You cannot access this conversation');
   return { conversation, canSend: true };
 }
 
-function cleanMessageBody(body) {
+function cleanMessageBody(body, { required = true } = {}) {
   if (typeof body !== 'string') throw new Error('Message must be text');
   const cleaned = body.trim();
-  if (!cleaned) throw new Error('Message cannot be empty');
+  if (required && !cleaned) throw new Error('Message cannot be empty');
   if (cleaned.length > MESSAGE_MAX_LENGTH) throw new Error(`Message must be ${MESSAGE_MAX_LENGTH} characters or fewer`);
   return cleaned;
 }
@@ -225,14 +227,19 @@ function cleanMessageBody(body) {
 // must already match the Message type's shape.
 function serializeMessage(message, userId) {
   const { sender } = message;
+  const image = message.image?.data && message.image?.purpose === 'chat-image'
+    ? toDataUri(message.image)
+    : (message.image ? String(message.image) : null);
   return {
     ...message.toObject(),
     id: String(message._id),
     conversationId: String(message.conversation),
     sender: { id: String(sender._id || sender), name: sender.name, profilePicture: sender.profilePicture },
+    image,
     createdAt: new Date(message.createdAt).toISOString(),
     mine: sameId(message.sender._id || message.sender, userId),
-    read: message.readBy.some((id) => sameId(id, userId))
+    read: message.readBy.some((id) => sameId(id, userId)),
+    highlighted: (message.highlightedBy || []).some((id) => sameId(id, userId))
   };
 }
 
@@ -269,7 +276,9 @@ async function conversationView(conversation, user) {
     participants,
     messages: messages.map((message) => serializeMessage(message, user._id)),
     unreadCount,
-    lastMessageAt: conversation.lastMessageAt ? conversation.lastMessageAt.toISOString() : null
+    lastMessageAt: conversation.lastMessageAt ? conversation.lastMessageAt.toISOString() : null,
+    canSend: conversation.kind !== 'session' || new Date() <= new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS),
+    sendUntil: conversation.kind === 'session' ? new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS).toISOString() : null
   };
 }
 
@@ -1111,6 +1120,13 @@ const resolvers = {
   },
 
   Message: {
+    image: async (message, _, context) => {
+      if (!message.image) return null;
+      if (typeof message.image === 'string' && message.image.startsWith('data:image/')) return message.image;
+      const load = context.loadMedia ||= createMediaLoader();
+      const media = await load(message.image);
+      return media?.purpose === 'chat-image' ? toDataUri(media) : null;
+    },
     id: (message) => String(message._id),
     conversationId: (message) => String(message.conversation),
     createdAt: (message) => new Date(message.createdAt).toISOString()
@@ -1887,6 +1903,14 @@ const resolvers = {
       return { id: String(media._id), contentType: media.contentType };
     },
 
+    uploadChatImage: async (_, { conversationId, image }, context) => {
+      const user = requireUser(context);
+      const access = await getAuthorizedConversation(conversationId, user, { allowFormerSession: true });
+      if (!access.canSend) throw new Error('You can no longer send messages in this session');
+      const media = await storeChatImage(user._id, image);
+      return { id: String(media._id), contentType: media.contentType };
+    },
+
     updateProfile: async (_, { input }, context) => {
       const user = requireUser(context);
 
@@ -1937,12 +1961,16 @@ const resolvers = {
       return conversationView(conversation, user);
     },
 
-    sendMessage: async (_, { conversationId, body, clientMessageId }, context) => {
+    sendMessage: async (_, { conversationId, body, imageId, clientMessageId }, context) => {
       const user = requireUser(context);
       const access = await getAuthorizedConversation(conversationId, user, { allowFormerSession: true });
       if (!access.canSend) throw new Error('You can no longer send messages in this session');
       if (!clientMessageId || clientMessageId.length > 100) throw new Error('clientMessageId is required');
-      const cleanedBody = cleanMessageBody(body);
+      const image = imageId && mongoose.isValidObjectId(imageId)
+        ? await Media.findOne({ _id: imageId, owner: user._id, purpose: 'chat-image' })
+        : null;
+      if (imageId && !image) throw new Error('Chat image not found');
+      const cleanedBody = cleanMessageBody(body, { required: !image });
       const existing = await Message.findOne({ conversation: access.conversation._id, clientMessageId }).populate('sender', 'name profilePicture');
       if (existing) return serializeMessage(existing, user._id);
       let message;
@@ -1951,6 +1979,7 @@ const resolvers = {
           conversation: access.conversation._id,
           sender: user._id,
           body: cleanedBody,
+          image: image?._id,
           clientMessageId,
           readBy: [user._id]
         });
@@ -1959,10 +1988,24 @@ const resolvers = {
         message = await Message.findOne({ conversation: access.conversation._id, clientMessageId });
       }
       await Conversation.updateOne({ _id: access.conversation._id }, { $set: { lastMessageAt: message.createdAt } });
-      await message.populate('sender', 'name profilePicture');
+      if (image) await Media.updateOne({ _id: image._id }, { $set: { expiresAt: null } });
+      await message.populate([{ path: 'sender', select: 'name profilePicture' }, { path: 'image' }]);
       const serialized = serializeMessage(message, user._id);
       chatEvents.emit('message', String(access.conversation._id), { ...serialized, mine: false, read: false });
       return serialized;
+    },
+
+    toggleMessageHighlight: async (_, { messageId }, context) => {
+      const user = requireUser(context);
+      const message = await Message.findById(messageId);
+      if (!message) throw new Error('Message not found');
+      await getAuthorizedConversation(message.conversation, user, { allowFormerSession: true });
+      const alreadyHighlighted = (message.highlightedBy || []).some((id) => sameId(id, user._id));
+      if (alreadyHighlighted) message.highlightedBy.pull(user._id);
+      else message.highlightedBy.addToSet(user._id);
+      await message.save();
+      await message.populate('sender', 'name profilePicture');
+      return serializeMessage(message, user._id);
     },
 
     markConversationRead: async (_, { conversationId }, context) => {
