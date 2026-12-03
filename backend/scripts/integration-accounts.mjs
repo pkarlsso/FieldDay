@@ -133,6 +133,10 @@ try {
   assert.equal(universityUser.universityEmailVerified, true);
   assert.equal(universityUser.universityEmail, universityEmail);
   assert.equal(universityUser.universityCodeHash, null, 'successful verification consumes the challenge');
+  const publicStudentBadge = 'query($id:ID!){findUserById(id:$id){studentVerified}}';
+  assert.equal((await ok(publicStudentBadge, { id: alice.userId }, await currentAlice())).findUserById.studentVerified, false, 'a verified .edu inbox alone does not create a public student badge');
+  await User.updateOne({ _id: alice.userId }, { $set: { studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED' } });
+  assert.equal((await ok(publicStudentBadge, { id: alice.userId }, await currentAlice())).findUserById.studentVerified, true, 'only a completed email-and-card match creates the public student badge');
   const expirationEmail = `${tag}-expiry@purdue.edu`;
   await ok(requestUniversity, { e: expirationEmail }, await currentAlice());
   await User.updateOne({ _id: alice.userId }, { $set: { universityCodeExpires: new Date(Date.now() - 1000) } });
