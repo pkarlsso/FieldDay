@@ -10,6 +10,7 @@ const { ok, fails, createUsers, fresh } = harness;
 const CREATE = `mutation($i:CreateSessionInput!){createSession(input:$i){
   id visibility invitees{id} participants{id} }}`;
 const GET = 'query($id:ID!){getSession(id:$id){id visibility invitees{id}}}';
+const RECORD_OPEN = 'mutation($id:ID!){recordSessionOpen(sessionId:$id)}';
 const DISCOVER = 'query($f:SessionDiscoveryFilterInput){getSessions(status:"upcoming",filter:$f){id}}';
 const JOIN = 'mutation($s:ID!){joinSession(sessionId:$s){id participants{id}}}';
 const LEAVE = 'mutation($s:ID!){leaveSession(sessionId:$s){id}}';
@@ -44,6 +45,10 @@ await runTest(harness, async () => {
   assert.equal(pub.visibility, 'PUBLIC', 'public is the default');
   assert.equal(friendsOnly.visibility, 'FRIENDS');
   assert.deepEqual(inviteOnly.invitees.map((u) => u.id), [idOf(invitee)], 'duplicates and the host are dropped from invites');
+
+  assert.equal((await ok(RECORD_OPEN, { id: pub.id }, await fresh(stranger))).recordSessionOpen, true, 'a viewer can record opening a public session');
+  await fails(RECORD_OPEN, { id: friendsOnly.id }, await fresh(stranger), 'Session not found');
+  await fails(RECORD_OPEN, { id: inviteOnly.id }, await fresh(stranger), 'Session not found');
   // Stored before visibility existed: no field at all.
   const legacy = await Session.collection.insertOne({
     sport: 'Tennis', date: '2030-01-01', time: '10:00', startsAt: new Date(Date.now() + 48 * 3600000),

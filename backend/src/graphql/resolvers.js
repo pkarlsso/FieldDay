@@ -27,6 +27,7 @@ import {
   recordJoin as recordGorseJoin,
   removeJoin as removeGorseJoin,
   recordRecommendationReads,
+  recordSessionOpen as recordGorseSessionOpen,
   syncItems as syncGorseItems,
   syncRecommendationsForUser,
   syncUser as syncGorseUser,
@@ -1386,6 +1387,12 @@ const resolvers = {
   },
 
   Mutation: {
+    recordSessionOpen: async (_, { sessionId }, context) => {
+      const user = requireUser(context);
+      const session = await findVisibleSession(sessionId, user);
+      bestEffortGorse(() => recordGorseSessionOpen(user, session));
+      return true;
+    },
     createSession: async (_, { input }, context) => {
       const host = requireUser(context);
       assertNotInCooldown(host);

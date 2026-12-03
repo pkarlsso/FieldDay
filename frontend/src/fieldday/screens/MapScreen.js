@@ -7,6 +7,7 @@ import { formatSessionTime, playersLabel, skillLabel } from '../sessionInfo';
 import { useSessionUpdates } from '../useSessionUpdates';
 import { colors, getSportConfig } from '../theme';
 import logger from '../../logger';
+import { graphql } from '../../api';
 
 const useGoogleMaps = process.env.EXPO_PUBLIC_MAP_PROVIDER === 'google';
 const DEFAULT_REGION = {
@@ -40,6 +41,8 @@ function SessionMarkerIcon({ sport, selected }) {
 function hasCoordinates(session) {
   return Number.isFinite(session?.locationPoint?.coordinates?.[0]) && Number.isFinite(session?.locationPoint?.coordinates?.[1]);
 }
+
+const RECORD_SESSION_OPEN = 'mutation($sessionId:ID!){recordSessionOpen(sessionId:$sessionId)}';
 
 export default function MapScreen({ navigation }) {
   const [region, setRegion] = useState(DEFAULT_REGION);
@@ -111,7 +114,12 @@ export default function MapScreen({ navigation }) {
             <SessionMarkerIcon sport={session.sport} selected={session.id === selectedSessionId} />
             <Callout
               tooltip
-              onPress={() => navigation?.navigate('SessionDetails', { sessionId: session.id })}
+              onPress={() => {
+                // Best-effort feedback contains no raw map click or location
+                // trail; the backend authorizes visibility before recording it.
+                graphql(RECORD_SESSION_OPEN, { sessionId: session.id }).catch(() => {});
+                navigation?.navigate('SessionDetails', { sessionId: session.id });
+              }}
               accessibilityLabel={`Open ${session.sport} session details`}
             >
               <View style={styles.calloutCard}>
