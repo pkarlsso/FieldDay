@@ -7,11 +7,6 @@ import FriendRequest from '../models/FriendRequest.js';
 import Conversation from '../models/Conversation.js';
 import Message from '../models/Message.js';
 import chatEvents from '../utils/chatEvents.js';
-let participationLimits;
-async function getParticipationLimits() {
-  participationLimits ||= await import('../utils/participationLimits.mjs');
-  return participationLimits;
-}
 import Media from '../models/Media.js';
 import Notification from '../models/Notification.js';
 import DeviceToken from '../models/DeviceToken.js';
@@ -41,7 +36,7 @@ import mailer from '../utils/mailer.js';
 import googleAuth from '../utils/googleAuth.js';
 import logger from '../utils/logger.js';
 import { publishSessionUpdate } from '../realtime.js';
-import { calculateSocialRating, ratingCount, SOCIAL_RATING_POLICY } from '../utils/socialRating.mjs';
+import { calculateSocialRating, ratingCount } from '../utils/socialRating.mjs';
 
 const PROFILE_LIMITS = { name: 50, bio: 300, hometown: 80, sport: 30, sportCount: 10, pictureChars: 200000 };
 const MESSAGE_MAX_LENGTH = 2000;
@@ -75,9 +70,10 @@ const MIN_PLAYERS = 2;
 // The rating a confirmed no-show is given automatically (feeds FR-8).
 const NO_SHOW_RATING = 1;
 const COMPLETED_SESSIONS_LIMIT = 20;
-// FR-8: when a new rating pulls someone's social rating below 2, they can't
-// create or join sessions for 2 days.
-const SOCIAL_RATING_COOLDOWN = { threshold: 2, durationMs: 48 * HOUR_MS };
+// A restriction is a safety backstop, not a punishment for a new player. It
+// needs six distinct completed-session outcomes, all averaging 1.0, and lasts
+// only one day. The event history in Rating is the source of truth.
+const SOCIAL_RATING_COOLDOWN = { qualifyingSessions: 6, threshold: 1, durationMs: 24 * HOUR_MS };
 
 function normalizeEmail(email) {
   return email.trim().toLowerCase();
@@ -113,7 +109,7 @@ function assertNotInCooldown(user) {
   const until = activeCooldownUntil(user);
   if (until) {
     throw new GraphQLError(
-      `Your social rating dropped below ${SOCIAL_RATING_COOLDOWN.threshold}, so you can't create or join sessions until ${until.toISOString()}.`,
+      `Your last ${SOCIAL_RATING_COOLDOWN.qualifyingSessions} completed sessions were rated 1.0, so you can't create or join sessions until ${until.toISOString()}.`,
       { extensions: { code: 'ACCOUNT_COOLDOWN', cooldownUntil: until.toISOString() } }
     );
   }
@@ -567,10 +563,19 @@ function validateRatingSubmission(session, raterId, ratings) {
 // Rebuild the cached summary from the timestamped event history. The history
 // is authoritative because fresh and recent ratings have different weights.
 async function applyRatingToUser(userId, value) {
-  const { threshold, durationMs } = SOCIAL_RATING_COOLDOWN;
-  const [user, ratings] = await Promise.all([
+  const { qualifyingSessions, threshold, durationMs } = SOCIAL_RATING_COOLDOWN;
+  // Mongoose casts `find` filters, but aggregation pipelines are passed to
+  // MongoDB unchanged. Convert GraphQL's string ID before matching ratings.
+  const rateeId = new mongoose.Types.ObjectId(userId);
+  const [user, ratings, recentSessionAverages] = await Promise.all([
     User.findById(userId),
-    Rating.find({ ratee: userId }).select('value createdAt').lean()
+    Rating.find({ ratee: userId }).select('value createdAt').lean(),
+    Rating.aggregate([
+      { $match: { ratee: rateeId } },
+      { $group: { _id: '$session', average: { $avg: '$value' }, latestAt: { $max: '$createdAt' } } },
+      { $sort: { latestAt: -1 } },
+      { $limit: qualifyingSessions }
+    ])
   ]);
   if (!user) return null;
 
@@ -588,21 +593,16 @@ async function applyRatingToUser(userId, value) {
   const effectiveRatings = [...ratings, ...legacyRatings];
   const totalRatings = ratingCount(effectiveRatings);
   const socialRating = calculateSocialRating(effectiveRatings);
-  const shouldStartCooldown = totalRatings >= SOCIAL_RATING_POLICY.warmupRatings
-    && socialRating < threshold
-    && (user.totalRatings < SOCIAL_RATING_POLICY.warmupRatings || socialRating < user.socialRating)
+  const shouldStartCooldown = recentSessionAverages.length === qualifyingSessions
+    && recentSessionAverages.every(({ average }) => average === threshold)
     && !activeCooldownUntil(user);
-  const registrationRestrictionStarted = totalRatings >= SOCIAL_RATING_POLICY.warmupRatings
-    && socialRating < SOCIAL_RATING_POLICY.unlimitedRating
-    && (user.totalRatings < SOCIAL_RATING_POLICY.warmupRatings
-      || user.socialRating >= SOCIAL_RATING_POLICY.unlimitedRating);
 
   user.ratingSum = effectiveRatings.reduce((sum, rating) => sum + rating.value, 0);
   user.totalRatings = totalRatings;
   user.socialRating = socialRating;
   if (shouldStartCooldown) user.cooldownUntil = new Date(Date.now() + durationMs);
   await user.save();
-  return { user, cooldownStarted: shouldStartCooldown, registrationRestrictionStarted };
+  return { user, cooldownStarted: shouldStartCooldown };
 }
 
 // Gives each confirmed no-show one rating of 1, once attendance is final. The
@@ -642,15 +642,7 @@ async function applyNoShowRatings(session, now = new Date()) {
         userId,
         'rating_restriction',
         'Session access is temporarily restricted',
-        `Your social rating is below ${SOCIAL_RATING_COOLDOWN.threshold}/5, so creating and joining sessions is paused for 2 days.`
-      );
-    }
-    if (result?.registrationRestrictionStarted && !result.cooldownStarted) {
-      await notifyRatingActivity(
-        userId,
-        'rating_restriction',
-        'Your session registration limit changed',
-        'Your weighted social rating is below 4.5/5, so the number of new sessions you can register for is now limited.'
+        'Six completed sessions in a row were rated 1.0, so creating and joining sessions is paused for 24 hours.'
       );
     }
   }
@@ -1381,8 +1373,6 @@ const resolvers = {
     createSession: async (_, { input }, context) => {
       const host = requireUser(context);
       assertNotInCooldown(host);
-      const { assertCanRegister, recordRegistration } = await getParticipationLimits();
-      await assertCanRegister(host);
       const fields = formatSessionInput(input);
       const invitees = await cleanInvitees(input.inviteeIds, host);
       const session = await Session.create({
@@ -1392,12 +1382,6 @@ const resolvers = {
         participants: [host._id],
         status: 'upcoming'
       });
-      try {
-        await recordRegistration(session._id, host._id);
-      } catch (error) {
-        await Session.deleteOne({ _id: session._id });
-        throw error;
-      }
       publishSessionUpdate(session._id, 'created');
       bestEffortGorse(() => syncGorseItems([session]));
       return populatedSessionQuery(session._id);
@@ -1460,8 +1444,6 @@ const resolvers = {
     joinSession: async (_, { sessionId }, context) => {
       const user = requireUser(context);
       assertNotInCooldown(user);
-      const { assertCanRegister, recordRegistration } = await getParticipationLimits();
-      await assertCanRegister(user);
       if (!mongoose.isValidObjectId(sessionId)) throw sessionNotFound();
       // The open-spot check is part of the update's filter, so checking and
       // writing are one step: two people can't both take the last spot, even if
@@ -1479,12 +1461,6 @@ const resolvers = {
         { returnDocument: 'after' }
       );
       if (!joined) throw joinRejection(await Session.findById(sessionId), user);
-      try {
-        await recordRegistration(joined._id, user._id);
-      } catch (error) {
-        await Session.updateOne({ _id: joined._id }, { $pull: { participants: user._id } });
-        throw error;
-      }
       publishSessionUpdate(sessionId, 'joined');
       bestEffortGorse(() => recordGorseJoin(user, joined));
       return populatedSessionQuery(sessionId);
@@ -1598,22 +1574,14 @@ const resolvers = {
           userId,
           'rating_received',
           'You received a session rating',
-          'A player rated you after a completed session. Your social rating helps determine how many sessions you can register for.'
+          'A player rated you after a completed session. Your social rating helps other players understand your session history.'
         );
         if (result?.cooldownStarted) {
           await notifyRatingActivity(
             userId,
             'rating_restriction',
             'Session access is temporarily restricted',
-            `Your social rating is below ${SOCIAL_RATING_COOLDOWN.threshold}/5, so creating and joining sessions is paused for 2 days.`
-          );
-        }
-        if (result?.registrationRestrictionStarted && !result.cooldownStarted) {
-          await notifyRatingActivity(
-            userId,
-            'rating_restriction',
-            'Your session registration limit changed',
-            'Your weighted social rating is below 4.5/5, so the number of new sessions you can register for is now limited.'
+            'Six completed sessions in a row were rated 1.0, so creating and joining sessions is paused for 24 hours.'
           );
         }
         totalGiven += rating;
