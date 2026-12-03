@@ -52,7 +52,7 @@ const DAY_PERIODS = ['MORNING', 'AFTERNOON', 'EVENING'];
 const MAX_INVITEES = 49;
 const DEFAULT_DISCOVERY_RADIUS_MILES = 25;
 const MILES_TO_METERS = 1609.344;
-const SESSION_LIMITS = { sport: 30, location: 120, minParticipants: 2, maxParticipants: 50 };
+const SESSION_LIMITS = { sport: 30, location: 255, venueDetail: 160, minParticipants: 2, maxParticipants: 50 };
 // Maps the host's 1-3 skill level onto the 1-5 scale that discovery filters
 // use, matching Explore's Beginner / Intermediate / Advanced options.
 const SKILL_LEVEL_RANGES = { 1: { min: 1, max: 2 }, 2: { min: 2, max: 4 }, 3: { min: 4, max: 5 } };
@@ -803,6 +803,7 @@ function formatSessionInput(input) {
     sport,
     ...formatSessionTimes(input.startsAt, input.endsAt),
     ...formatSessionLocation(input.location, input.locationPoint),
+    venueDetail: cleanProfileText(input.venueDetail, 'Venue detail', SESSION_LIMITS.venueDetail),
     skillLevel: input.skillLevel,
     skillMin: skillBand.min,
     skillMax: skillBand.max,
@@ -1425,6 +1426,9 @@ const resolvers = {
           throw new Error('Send the location name and its map point together');
         }
         Object.assign(session, formatSessionLocation(input.location, input.locationPoint));
+      }
+      if (isGiven(input.venueDetail)) {
+        session.venueDetail = cleanProfileText(input.venueDetail, 'Venue detail', SESSION_LIMITS.venueDetail);
       }
       if (isGiven(input.maxParticipants)) {
         checkMaxParticipants(input.maxParticipants);

@@ -12,7 +12,7 @@ import { graphql } from '../../api';
 import { CURRENT_USER_ID } from '../../config';
 
 const QUERY = `query($id:ID!){ getSession(id:$id){
-  id sport startsAt endsAt location locationPoint{coordinates} skillLevel skillRange maxParticipants status visibility
+  id sport startsAt endsAt location venueDetail locationPoint{coordinates} skillLevel skillRange maxParticipants status visibility
   completedAt cancelledAt noShowDeadline participants{id name} host{id name}
   fullOnly joinClosesAt changesFreezeAt invalidReason
   attendance{ user{id} status noShowReports } myNoShowReport{ noShows reportedAt }
@@ -159,6 +159,7 @@ export default function LiveSessionDetailsScreen({ route, navigation }) {
             {session.fullOnly ? <StatusBadge label="Only if full" icon="people-circle-outline" color={colors.gold} /> : null}
           </View>
           <Text style={{ color: colors.ink, fontSize: 22, fontWeight: '900' }}>{sessionTitle(session)}</Text>
+          {session.venueDetail ? <Text style={{ color: colors.text }}>Meet at: {session.venueDetail}</Text> : null}
           <Text style={{ color: colors.text }}>{formatSessionRange(session.startsAt, session.endsAt)}</Text>
           <Text style={{ color: colors.text }}>{playersLabel(session)} • {skillLabel(session)}</Text>
           {isHost ? (
