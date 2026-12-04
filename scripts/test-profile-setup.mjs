@@ -20,7 +20,9 @@ const PNG = dataUri('image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
 const WEBP = dataUri('image/webp', [...Buffer.from('RIFF'), 20, 0, 0, 0, ...Buffer.from('WEBPVP8 ')]);
 
 await runTest(harness, async () => {
-  const [alice, bob, carol] = await createUsers(['alice', 'bob', 'carol']);
+  // 'carol' is created later for the session-photo check, so the no-sports
+  // user is 'dana'.
+  const [alice, bob, dana] = await createUsers(['alice', 'bob', 'dana']);
 
   // ---- A new account starts with setup incomplete ---------------------------
   const start = (await ok(ME, {}, await fresh(alice))).me;
@@ -31,10 +33,10 @@ await runTest(harness, async () => {
   // ---- TC-FR3-03: sports are optional (#569) ---------------------------------
   const noSports = (await ok(UPDATE, {
     i: { sportSkills: [], availability: [{ day: 'WED', periods: ['EVENING'] }] }
-  }, await fresh(carol))).updateProfile;
+  }, await fresh(dana))).updateProfile;
   assert.equal(noSports.profileComplete, true, 'a profile with no sports finishes setup');
   assert.deepEqual(noSports.profileSetupMissing, []);
-  assert.deepEqual((await ok(ME, {}, await fresh(carol))).me.sportSkills, [], 'and keeps no sports');
+  assert.deepEqual((await ok(ME, {}, await fresh(dana))).me.sportSkills, [], 'and keeps no sports');
   console.log('✓ A profile with no sports is complete');
 
   // ---- Photos are uploaded and referenced, never taken as a raw string -------
