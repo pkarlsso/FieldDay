@@ -363,10 +363,10 @@ async function profilePictureOf(user, context) {
   return media ? toDataUri(media) : '';
 }
 
-// What first-run setup asks for. A photo, bio and hometown are optional.
+// What first-run setup asks for. Sports, a photo, bio and hometown are
+// optional (#569): someone with no sports is shown every sport.
 const PROFILE_SETUP_REQUIREMENTS = [
   ['name', (user) => Boolean(user.name?.trim())],
-  ['sports', (user) => sportSkillsOf(user).length > 0],
   ['availability', (user) => (user.availability || []).some(({ periods }) => periods.length > 0)]
 ];
 
