@@ -1260,6 +1260,7 @@ const resolvers = {
           .slice(0, MAX_VIEWPORT_DISCOVERY_RESULTS);
         await Session.populate(sessions, ['participants', 'host']);
         return sessions.map((session) => {
+          session.id = String(session._id);
           session._distanceMiles = distanceMiles(session, filter.origin);
           return session;
         });

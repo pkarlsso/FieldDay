@@ -84,6 +84,7 @@ describe('discovery viewport bounds', () => {
 
       assert.equal(results.length, 100);
       assert.equal(results[0]._id, 'eligible-0');
+      assert.equal(results[0].id, 'eligible-0');
       assert.deepEqual(capturedQuery.$or, [
         { visibility: { $in: ['PUBLIC', null] } },
         { host: viewer._id },

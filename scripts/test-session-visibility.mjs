@@ -17,6 +17,7 @@ const LEAVE = 'mutation($s:ID!){leaveSession(sessionId:$s){id}}';
 const INVITE = 'mutation($s:ID!,$u:[ID!]!){inviteToSession(sessionId:$s,userIds:$u){id invitees{id}}}';
 const UNINVITE = 'mutation($s:ID!,$u:ID!){uninviteFromSession(sessionId:$s,userId:$u){id invitees{id}}}';
 const ORIGIN = { origin: { longitude: -86.9147, latitude: 40.4259 }, maxDistanceMiles: 5 };
+const VIEWPORT = { viewportBounds: { north: 40.45, south: 40.4, east: -86.88, west: -86.95 } };
 
 const befriend = (a, b) => Promise.all([
   User.updateOne({ _id: a._id }, { $addToSet: { friends: b._id } }),
@@ -64,14 +65,19 @@ await runTest(harness, async () => {
     .map((s) => s.id).filter((id) => ours.has(id)).sort();
   const expected = (...ids) => ids.sort();
 
-  for (const filter of [{}, ORIGIN]) {
-    assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId), 'signed out: public only');
-    assert.deepEqual(await discover(await fresh(stranger), filter), expected(pub.id, legacyId), 'stranger: public only');
-    assert.deepEqual(await discover(await fresh(friend), filter), expected(pub.id, legacyId, friendsOnly.id), 'friend: + friends-only');
-    assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id), 'invitee: + invite-only');
-    assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id), 'host: all');
+  for (const [mode, filter] of [['list', {}], ['radius map', ORIGIN], ['viewport map', VIEWPORT]]) {
+    assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId), `signed out ${mode}: public only`);
+    assert.deepEqual(await discover(await fresh(stranger), filter), expected(pub.id, legacyId), `stranger ${mode}: public only`);
+    assert.deepEqual(await discover(await fresh(friend), filter), expected(pub.id, legacyId, friendsOnly.id), `friend ${mode}: + friends-only`);
+    assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id), `invitee ${mode}: + invite-only`);
+    assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id), `host ${mode}: all`);
   }
-  console.log('✓ Discovery (list and map radius search) only returns sessions the caller may see');
+  console.log('✓ Discovery (list, radius map and viewport map) only returns sessions the caller may see');
+
+  await fails(DISCOVER, { f: { viewportBounds: { north: 40.4, south: 40.5, east: -86.8, west: -87 } } }, await fresh(stranger), 'north must be greater than south');
+  await fails(DISCOVER, { f: { viewportBounds: { north: 40.5, south: 40.4, east: 181, west: -87 } } }, await fresh(stranger), 'longitude must be between -180 and 180');
+  await fails(DISCOVER, { f: { viewportBounds: { north: 42, south: 40, east: -84, west: -87 } } }, await fresh(stranger), 'diagonal must not exceed 100 miles');
+  console.log('✓ Viewport discovery rejects reversed, out-of-range and oversized bounds');
 
   await fails(GET, { id: friendsOnly.id }, await fresh(stranger), 'Session not found');
   await fails(GET, { id: inviteOnly.id }, await fresh(stranger), 'Session not found');
