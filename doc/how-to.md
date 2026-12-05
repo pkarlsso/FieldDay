@@ -111,6 +111,8 @@ This guide covers common tasks in FieldDay and tasks for working on the project.
 
 **Expected result:** Both workspaces are installed and the local check completes. The check does not prove that database-backed integration tests or native-device flows work.
 
+For local Android development, follow [Android local development setup](android-development-build.md) to install the Android toolchain, create an emulator, and build and launch the native app.
+
 ### How to run the backend and app locally
 
 **Purpose:** Test frontend changes against your own backend.
