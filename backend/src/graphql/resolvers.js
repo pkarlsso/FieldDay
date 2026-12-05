@@ -17,6 +17,7 @@ import { RESET_CODE_TTL_MS } from '../utils/passwordReset.js';
 import { createNotification, getPreferences } from '../utils/notifications.js';
 import { createMediaLoader, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
 import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
+import { discoveryViewportQuery, validateDiscoveryViewport } from '../utils/discoveryBounds.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
   bestEffort as bestEffortGorse,
@@ -48,6 +49,7 @@ const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_PERIODS = ['MORNING', 'AFTERNOON', 'EVENING'];
 const MAX_INVITEES = 49;
 const DEFAULT_DISCOVERY_RADIUS_MILES = 25;
+const MAX_VIEWPORT_DISCOVERY_RESULTS = 100;
 const MILES_TO_METERS = 1609.344;
 const SESSION_LIMITS = { sport: 30, location: 255, venueDetail: 160, minParticipants: 2, maxParticipants: 50 };
 // Maps the host's 1-3 skill level onto the 1-5 scale that discovery filters
@@ -938,6 +940,9 @@ function parseSkillRange(skillRange) {
 
 function validateDiscoveryFilter(filter = {}) {
   const normalized = { ...filter };
+  if (normalized.viewportBounds) {
+    normalized.viewportBounds = validateDiscoveryViewport(normalized.viewportBounds);
+  }
   if (normalized.origin) {
     const { longitude, latitude } = normalized.origin;
     if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) {
@@ -1008,7 +1013,10 @@ function discoveryQuery(status, input, user) {
     };
   }
   if (filter.tags?.length) query.tags = { $all: filter.tags };
-  if (filter.origin) {
+  if (filter.viewportBounds) {
+    query.$and ||= [];
+    query.$and.push(discoveryViewportQuery(filter.viewportBounds));
+  } else if (filter.origin) {
     const maxDistanceMiles = filter.maxDistanceMiles ?? DEFAULT_DISCOVERY_RADIUS_MILES;
     query.locationPoint = {
       $near: {
@@ -1244,10 +1252,19 @@ const resolvers = {
 
     getSessions: async (_, { status, filter: input }, context) => {
       const { query, filter } = discoveryQuery(status, input, context.currentUser);
-      const sessions = await Session.find(query)
-        .populate('participants')
-        .populate('host')
-        .sort({ createdAt: -1 });
+      const sessionsQuery = Session.find(query).sort({ createdAt: -1 });
+      if (filter.viewportBounds) {
+        const candidates = await sessionsQuery.lean();
+        const sessions = candidates
+          .filter((session) => skillRangeMatches(session, filter))
+          .slice(0, MAX_VIEWPORT_DISCOVERY_RESULTS);
+        await Session.populate(sessions, ['participants', 'host']);
+        return sessions.map((session) => {
+          session._distanceMiles = distanceMiles(session, filter.origin);
+          return session;
+        });
+      }
+      const sessions = await sessionsQuery.populate('participants').populate('host');
       return sessions
         .filter((session) => skillRangeMatches(session, filter))
         .map((session) => {
