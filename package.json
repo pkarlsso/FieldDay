@@ -34,7 +34,7 @@
   "devDependencies": {
     "@cyclonedx/cyclonedx-npm": "^6.0.1",
     "@eslint/js": "^9.39.5",
-    "@react-native/eslint-config": "^0.87.1",
+    "@react-native/eslint-config": "^0.88.1",
     "eslint": "^9.39.5",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
