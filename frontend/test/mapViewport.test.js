@@ -38,6 +38,18 @@ describe('map viewport search', () => {
     assert.equal(regionToViewportBounds({ latitude: 0, longitude: 0, latitudeDelta: 1, longitudeDelta: 360 }), null);
   });
 
+  it('keeps a broad zoomed-out viewport for server validation and recognizes its rejection', () => {
+    const bounds = regionToViewportBounds({
+      latitude: 40.4,
+      longitude: -86.9,
+      latitudeDelta: 2,
+      longitudeDelta: 2,
+    });
+    assert.ok(bounds);
+    assert.deepEqual(viewportSearchFilter({}, bounds).viewportBounds, bounds);
+    assert.equal(isOversizedViewportError(new Error('viewportBounds diagonal must not exceed 100 miles')), true);
+  });
+
   it('uses viewport bounds instead of origin and radius while retaining other filters', () => {
     const bounds = { north: 1, south: 0, east: 1, west: 0 };
     assert.deepEqual(viewportSearchFilter({
@@ -54,6 +66,7 @@ describe('map viewport search', () => {
 
   it('recognizes backend oversized-area errors and exposes the settle delay', () => {
     assert.equal(isOversizedViewportError(new Error('viewportBounds diagonal must not exceed 100 miles')), true);
+    assert.equal(isOversizedViewportError(new Error('viewportBounds longitude span must not exceed 180 degrees')), true);
     assert.equal(isOversizedViewportError(new Error('network unavailable')), false);
     assert.equal(MAP_VIEWPORT_SEARCH_DEBOUNCE_MS, 400);
   });
