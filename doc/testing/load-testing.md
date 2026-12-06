@@ -4,6 +4,10 @@ Use this procedure only against a dedicated staging API with an approved
 traffic and cost budget. The k6 script refuses URLs that look like the
 production Elastic Beanstalk endpoint.
 
+The current staging API uses a separate database on the same Atlas cluster as
+production. Load runs consume shared cluster capacity. Start at five VUs and
+keep runs small until staging has a dedicated cluster.
+
 ## What it covers
 
 `tests/load/discovery-staging.k6.js` repeatedly checks the health endpoint and
@@ -21,7 +25,7 @@ run leaves no application records behind.
 3. Start conservatively:
 
    ```sh
-   FIELD_DAY_LOAD_URL=https://staging.example.com k6 run tests/load/discovery-staging.k6.js
+   FIELD_DAY_LOAD_URL=https://staging.example.com K6_TARGET_VUS=5 k6 run tests/load/discovery-staging.k6.js
    ```
 
 4. Increase `K6_START_VUS` and `K6_TARGET_VUS` only after the prior run meets

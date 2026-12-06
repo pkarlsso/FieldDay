@@ -6,7 +6,8 @@ availability target.
 
 **Environment:** `fieldday-api-staging` Elastic Beanstalk environment behind
 the dedicated HTTPS API Gateway `staging` stage. It uses the separate
-`fieldday_staging` MongoDB database; production was not queried or exercised.
+`fieldday_staging` MongoDB database on the same Atlas cluster as production. The test did not query
+production data, but both environments share cluster capacity.
 
 **Observation:** CloudWatch `AWS/ElasticBeanstalk` `EnvironmentHealth` at a
 five-minute period returned four samples on 2026-12-01, all with value `0`

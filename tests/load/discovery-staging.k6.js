@@ -7,16 +7,14 @@ import { Trend } from 'k6/metrics';
 // only for a dedicated staging environment with an approved traffic budget.
 const baseUrl = (__ENV.FIELD_DAY_LOAD_URL || '').replace(/\/$/, '');
 if (!baseUrl) fail('Set FIELD_DAY_LOAD_URL to the approved staging API URL.');
-if (!/^https?:\/\/[^/]+/i.test(baseUrl)) {
-  fail('FIELD_DAY_LOAD_URL must be a complete staging URL.');
-}
-// k6 does not expose the browser/Node URL global, so parse only the host and
-// path portions needed by this small safety guard.
-const host = baseUrl.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
-const path = baseUrl.replace(/^https?:\/\/[^/]+/i, '');
+const target = /^https?:\/\/([a-z0-9.-]+)(?::\d+)?(\/[^?#\s]*)?$/i.exec(baseUrl);
+if (!target) fail('FIELD_DAY_LOAD_URL must be a complete staging URL.');
+const host = target[1].toLowerCase();
+const path = target[2] || '/';
 const isLocal = host === 'localhost' || host === '127.0.0.1';
-const looksLikeStaging = host.includes('staging') || host.includes('stage') || host.includes('test')
-  || /\/(?:staging|stage|test)(?:\/|$)/i.test(path);
+const looksLikeStaging = /(^|[.-])(?:staging|stage|test)([.-]|$)/.test(host)
+  || (/^[a-z0-9]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com$/.test(host)
+    && /^\/(?:staging|stage|test)(?:\/|$)/i.test(path));
 const knownProduction = [
   'sgbtn5pq84.execute-api.us-east-2.amazonaws.com',
   'fieldday-api-prod',
@@ -33,9 +31,10 @@ const discoveryDuration = new Trend('discovery_duration', true);
 const graphql = `${baseUrl}/graphql`;
 
 export const options = {
+  maxRedirects: 0,
   stages: [
     { duration: '30s', target: Number(__ENV.K6_START_VUS || 5) },
-    { duration: '1m', target: Number(__ENV.K6_TARGET_VUS || 25) },
+    { duration: '1m', target: Number(__ENV.K6_TARGET_VUS || 5) },
     { duration: '30s', target: 0 },
   ],
   thresholds: {

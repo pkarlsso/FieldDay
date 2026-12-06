@@ -20,6 +20,4 @@ did not issue a signed-in token or skip the verification step.
 
 **Remaining proof:** Confirm the actual inbox delivery and submit the
 one-time code through `verifyTwoFactorCode` in a user-approved follow-up.
-Then exercise password reset and Google sign-in before disabling
-`AUTH_DEMO_BYPASS` in production. Track the production switch under issue
-#553.
+Then exercise password reset and Google sign-in in staging.
