@@ -28,7 +28,7 @@ function schoolForEmail(email) {
   // Hipo's directory stores registered school domains. Allow a school email
   // subdomain (for example, cs.purdue.edu) to use its listed parent domain.
   const match = [...domainToSchool.keys()]
-    .filter((candidate) => domain === candidate || domain.endsWith(`.${candidate}`))
+    .filter((candidate) => domain === candidate || domain.endsWith('.' + candidate))
     .sort((left, right) => right.length - left.length)[0];
   return match ? { domain: match, name: domainToSchool.get(match) } : null;
 }
@@ -45,10 +45,12 @@ function institutionWordVariants(name) {
     const words = normalizedWords(variant).filter((word) => !GENERIC_INSTITUTION_WORDS.has(word));
     if (words.length) variants.push(words);
 
-    // Some school IDs use the full-name initialism (e.g. USC, IU, or UCB).
+    // Longer initials (e.g. USC or UCB) are distinctive enough to match.
+    // Two-letter initials (e.g. IU) are too easy to match from OCR noise, so
+    // those cards need manual review unless the full school name is readable.
     const acronymWords = normalizedWords(variant).filter((word) => !ACRONYM_STOP_WORDS.has(word));
     const acronym = acronymWords.map((word) => word[0]).join('');
-    if (acronym.length >= 2) variants.push([acronym]);
+    if (acronym.length >= 3) variants.push([acronym]);
   }
   return variants;
 }
