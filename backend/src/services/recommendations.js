@@ -39,11 +39,17 @@ function distanceMiles(session, origin) {
 function scoreSession(session, user, origin) {
   let score = 0;
   const reasons = [];
-  const preference = userSportSkills(user).find(
+  const sportSkills = userSportSkills(user);
+  const preference = sportSkills.find(
     (entry) => normalizedSport(entry.sport) === normalizedSport(session.sport),
   );
 
-  if (preference) {
+  // Sports are optional (#569). With none picked, every sport is equally a
+  // match, so local sessions of all sports rank by distance, open spots and
+  // start time alone.
+  if (sportSkills.length === 0) {
+    reasons.push('Any sport: you haven\'t picked sports yet');
+  } else if (preference) {
     score += 40;
     reasons.push('Matches a sport you play');
     const band = skillBand(session);
