@@ -4,6 +4,7 @@ This directory keeps the verification records that support the FieldDay software
 
 - [Verification test inventory](verification-test-inventory.md) lists each requirement, its test, owner, automation status, CI plan, and evidence.
 - [Manual test template](manual-test-template.md) is used whenever a person tests a critical workflow or records a defect.
+- [Android authentication and session regression](manual-android-auth-sessions-2026-12-05.md) records the partial #502 run and its blocked positive-flow checks.
 - [Manual iOS session-flow report](manual-ios-session-flow-2026-09-20.md) records the first completed Device Hub test.
 - [Android clean-emulator smoke-test report](manual-android-smoke-2026-12-05.md) records a successful API 37 build, launch, and unauthenticated navigation, plus a non-fatal ReactHost warning.
 - `manual-*-YYYY-MM-DD.md` files are the other manual test reports. The [inventory](verification-test-inventory.md#evidence-available-now) lists them.
