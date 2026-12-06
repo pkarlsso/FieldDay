@@ -42,10 +42,7 @@ Observed result: backend syntax, GraphQL schema, and model loading passed;
 lint completed with three pre-existing `logger.cjs` `require()` warnings and
 no errors; Expo exported web, iOS, and Android bundles successfully. This
 checks [PR #470](https://github.com/pkarlsso/FieldDay/pull/470) together with
-its parent, [PR #469](https://github.com/pkarlsso/FieldDay/pull/469). PR #470
-is intentionally stacked on #469, so GitHub currently shows only the
-branch-appropriate security checks until #469 merges and #470 is retargeted
-to `dev`; it must receive the full CI workflow then.
+its parent, [PR #479](https://github.com/pkarlsso/FieldDay/pull/479). The email foundation (#469) and profile UI (#474) have landed in `dev`. The student-only session PR still needs full CI against `dev`.
 
 The simulated student-evidence contract in [PR #479](https://github.com/pkarlsso/FieldDay/pull/479) was also run locally from locked dependencies with `npm run test:unit`, `npm run check:backend`, and `npm run lint`. Result: 51 unit tests passed; backend validation passed; lint had no errors and the same three pre-existing `logger.cjs` warnings. Its simulated reader plus mocked verified-university-email state confirms that a mismatch is held for review and raw image/ID values are not returned by the helper. This is **not** a live OCR or student-identity verification result.
 
@@ -78,8 +75,7 @@ results loaded.
 
 - PR #467's CI is green, but a merged-build/device cooldown observation is
   still required before the manual acceptance row is complete.
-- Student-only sessions and the university-email UI remain stacked on #469;
-  they need a full CI run after retargeting to `dev`.
+- Student-only sessions (#470) build on student-card verification (#479). Confirm full CI for #470 against `dev` before merging.
 - Android device smoke tests, deployed-Gorse learned-ranking validation, and
   production-scale load testing are not complete yet.
 - A k6 load test must target a dedicated staging environment with an approved
