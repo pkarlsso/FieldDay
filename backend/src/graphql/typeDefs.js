@@ -13,6 +13,8 @@ const typeDefs = `#graphql
     availability: [Availability!]!
     socialRating: Float
     totalRatings: Int
+    universityEmailVerified: Boolean!
+    universityEmailVerifiedAt: String
     friends: [User]
     # When the user's cooldown ends (FR-8): their social rating dropped below 2,
     # so they can't create or join sessions until then. Only the signed-in user
@@ -456,6 +458,8 @@ const typeDefs = `#graphql
     login(email: String!, password: String!): AuthResult!
     resendTwoFactorCode(email: String!): AuthResult!
     verifyTwoFactorCode(email: String!, code: String!): AuthResult!
+    requestUniversityEmailVerification(email: String!): AuthResult!
+    verifyUniversityEmail(code: String!): AuthResult!
     requestPasswordReset(email: String!): AuthResult!
     resetPassword(email: String!, code: String!, newPassword: String!): AuthResult!
     googleSignIn(idToken: String!): AuthResult!

@@ -77,7 +77,17 @@ function sendPasswordResetEmail(toEmail, code) {
   });
 }
 
-const mailer = { sendTwoFactorEmail, sendPasswordResetEmail };
+function sendUniversityVerificationEmail(toEmail, code) {
+  return sendCodeEmail({
+    toEmail,
+    code,
+    purpose: 'University email verification',
+    subject: 'Verify your FieldDay university email',
+    text: `Your FieldDay university-email verification code is ${code}. It expires in 10 minutes.\n\nThis verifies control of this mailbox; it does not by itself prove current enrollment.`
+  });
+}
 
-export { sendTwoFactorEmail, sendPasswordResetEmail, sendSesEmail };
+const mailer = { sendTwoFactorEmail, sendPasswordResetEmail, sendUniversityVerificationEmail };
+
+export { sendTwoFactorEmail, sendPasswordResetEmail, sendUniversityVerificationEmail, sendSesEmail };
 export default mailer;

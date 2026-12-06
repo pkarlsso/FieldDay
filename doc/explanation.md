@@ -217,8 +217,8 @@ join sessions and view recommendations. MongoDB remains the source of truth;
 if Gorse is unavailable or has no useful ranking, the deterministic fallback
 continues to work. Gorse receives pseudonymized IDs and limited attributes,
 not passwords, email addresses, precise coordinates, or authentication
-tokens. The legacy Shaped export is an optional or historical data path, not
-the default recommendation engine.
+tokens. The retired Shaped export integration has been removed from the active
+codebase; historical project documents retain the original decision record.
 
 This design trades some ranking sophistication for predictable cold-start
 behavior, lower operational coupling, and a graceful failure mode. Availability
@@ -319,7 +319,7 @@ The implementation details behind this explanation are concentrated in
 
 Focused behavior evidence includes the authorization, session lifecycle,
 membership, visibility, realtime, chat, cooldown, profile setup, attendance,
-and recommendation/export tests under `scripts/` and `backend/test/`. The
+and recommendation tests under `scripts/` and `backend/test/`. The
 [Realtime design](realtime.md), [recommendation design](recommendations.md),
 [security review](security/security-design-review.md), and
 [maps explanation](maps.md) provide deeper rationale for the corresponding
