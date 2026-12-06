@@ -14,6 +14,7 @@ export const VISIBILITY_OPTIONS = [
   { value: 'PUBLIC', label: 'Anyone', detail: 'Anyone can find this session on Explore and the map.' },
   { value: 'FRIENDS', label: 'Friends', detail: 'Only your friends can find and join this session.' },
   { value: 'INVITE_ONLY', label: 'Invite only', detail: 'Only the friends you pick below can find and join this session.' },
+  { value: 'STUDENT_ONLY', label: 'University email', detail: 'Only people with a verified university email can find and join this session.' },
 ];
 
 // Mirrors the backend: sessions default to 2 hours and last at most 24.

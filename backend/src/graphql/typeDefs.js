@@ -123,6 +123,7 @@ const typeDefs = `#graphql
     FRIENDS
     # Only people the host invited can find and join it.
     INVITE_ONLY
+    STUDENT_ONLY
   }
 
   type Session {
