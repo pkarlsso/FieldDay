@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { assessRecognizedStudentCard, assessStudentEvidence } from '../../src/services/studentEvidence.js';
+import { assessRecognizedStudentCard } from '../../src/services/studentEvidence.js';
 
 const validEmail = {
   displayName: 'Alice M. Ace',
@@ -8,7 +8,7 @@ const validEmail = {
   universityEmailVerified: true
 };
 
-describe('assessStudentEvidence', () => {
+describe('assessRecognizedStudentCard', () => {
   it('requires the verified email institution to appear in the card text', () => {
     const result = assessRecognizedStudentCard({
       displayName: 'Alice Ace',
@@ -18,52 +18,14 @@ describe('assessStudentEvidence', () => {
     });
     assert.equal(result.decision, 'REVIEW_REQUIRED');
   });
-  it('accepts a simulated matching extraction only as review evidence and discards raw document data', () => {
-    const simulatedStudentIdReader = () => ({
-      name: 'Alice M Ace',
-      institutionDomain: 'purdue.edu',
-      studentIdNumber: 'simulated-private-id',
-      rawImage: 'data:image/png;base64,simulated'
-    });
-
-    const result = assessStudentEvidence({ ...validEmail, extractedIdentity: simulatedStudentIdReader() });
-
-    assert.deepEqual(result, {
-      decision: 'REVIEW_REQUIRED',
-      reason: 'Matching evidence captured for a reviewed verification flow.',
-      nameMatches: true,
-      universityDomainMatches: true,
-      retention: 'discard-raw-evidence'
-    });
-    assert.equal(JSON.stringify(result).includes('simulated-private-id'), false);
-    assert.equal(JSON.stringify(result).includes('data:image'), false);
-  });
-
-  it('rejects evidence before the university mailbox has been verified', () => {
-    const result = assessStudentEvidence({
-      ...validEmail,
-      universityEmailVerified: false,
-      extractedIdentity: { name: 'Alice M Ace', institutionDomain: 'purdue.edu' }
-    });
-    assert.equal(result.decision, 'REJECTED');
-  });
-
-  it('requires review when the simulated reader disagrees with the verified name or domain', () => {
-    const nameMismatch = assessStudentEvidence({
-      ...validEmail,
-      extractedIdentity: { name: 'Mallory Ace', institutionDomain: 'purdue.edu' }
-    });
-    assert.equal(nameMismatch.decision, 'REVIEW_REQUIRED');
-    assert.equal(nameMismatch.nameMatches, false);
-    assert.equal(nameMismatch.universityDomainMatches, true);
-
-    const domainMismatch = assessStudentEvidence({
-      ...validEmail,
-      extractedIdentity: { name: 'Alice M Ace', institutionDomain: 'example.edu' }
-    });
-    assert.equal(domainMismatch.decision, 'REVIEW_REQUIRED');
-    assert.equal(domainMismatch.nameMatches, true);
-    assert.equal(domainMismatch.universityDomainMatches, false);
+  it('rejects unverified mailboxes and mismatched names without returning card text', () => {
+    const text = 'Purdue University Student ID Mallory Ace';
+    const result = assessRecognizedStudentCard({ ...validEmail, recognizedText: text });
+    assert.equal(result.decision, 'REVIEW_REQUIRED');
+    assert.equal(JSON.stringify(result).includes(text), false);
+    assert.equal(assessRecognizedStudentCard({
+      ...validEmail, universityEmailVerified: false, recognizedText: text
+    }).decision, 'REJECTED');
   });
 
   it('requires a full profile-name match in transient OCR text after .edu verification', () => {

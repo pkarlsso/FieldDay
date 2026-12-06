@@ -25,7 +25,10 @@ export async function readStudentIdText(imageBytes) {
     // Language data is not user evidence, but it still belongs in ephemeral
     // server storage rather than the application checkout.
     cachePath: join(tmpdir(), 'fieldday-tesseract')
-  }));
+  })).catch((error) => {
+    workerPromise = undefined;
+    throw error;
+  });
   const job = recognitionQueue.then(async () => {
     const worker = await workerPromise;
     const result = await withTimeout(worker.recognize(imageBytes));

@@ -22,6 +22,9 @@ person is currently enrolled at a particular school.
 
 The attempt is rate-limited to one scan every five minutes. A name mismatch or
 unclear card stays `REVIEW_REQUIRED`; it does not grant student status.
+Some schools use email abbreviations that do not appear on their cards, such
+as `umich.edu` and `iu.edu`. These cards can be held for review, and there is
+currently no manual review workflow to complete those cases.
 
 ## Privacy and operational notes
 
