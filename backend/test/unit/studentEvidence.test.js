@@ -20,7 +20,7 @@ describe('assessRecognizedStudentCard', () => {
     });
   });
 
-  it('uses directory names for abbreviated school domains that do not name the school', () => {
+  it('uses directory names for abbreviated school domains and reviews ambiguous two-letter acronyms', () => {
     assert.deepEqual(schoolForEmail('alice@umich.edu'), {
       domain: 'umich.edu',
       name: 'University of Michigan - Ann Arbor'
@@ -48,6 +48,12 @@ describe('assessRecognizedStudentCard', () => {
       universityEmailVerified: true,
       recognizedText: 'USC Student ID Alice Ace'
     }).decision, 'VERIFIED');
+    assert.equal(assessRecognizedStudentCard({
+      displayName: 'Alice Ace',
+      universityEmail: 'alice@iu.edu',
+      universityEmailVerified: true,
+      recognizedText: 'IU Student ID Alice Ace'
+    }).decision, 'REVIEW_REQUIRED');
   });
 
   it('keeps unknown .edu domains in review instead of guessing a school', () => {
