@@ -5,7 +5,7 @@ traffic and cost budget. The k6 script refuses URLs that look like the
 production Elastic Beanstalk endpoint.
 
 The target policy is shared with the Node staging system-test workflow and is
-implemented in `scripts/staging-target.js`.
+implemented in `scripts/staging-target.mjs`.
 
 The current staging API uses a separate database on the same Atlas cluster as
 production. Load runs consume shared cluster capacity. Start at five VUs and

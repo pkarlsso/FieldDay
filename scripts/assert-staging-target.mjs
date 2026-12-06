@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { assertSafeStagingTarget } from './staging-target.js';
+import { assertSafeStagingTarget } from './staging-target.mjs';
 
 export { assertSafeStagingTarget };
 

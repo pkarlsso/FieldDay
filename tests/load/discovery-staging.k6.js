@@ -2,7 +2,7 @@
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import { Trend } from 'k6/metrics';
-import { assertSafeStagingTarget } from '../../scripts/staging-target.js';
+import { assertSafeStagingTarget } from '../../scripts/staging-target.mjs';
 
 // Deliberately requires an explicit non-production endpoint. Load tests are
 // only for a dedicated staging environment with an approved traffic budget.
