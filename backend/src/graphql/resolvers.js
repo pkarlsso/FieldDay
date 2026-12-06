@@ -15,7 +15,9 @@ import { validatePasswordStrength, PASSWORD_REQUIREMENTS, hashPassword, verifyPa
 import { generateCode, hashCode, CODE_TTL_MS, MAX_ATTEMPTS } from '../utils/twoFactor.js';
 import { RESET_CODE_TTL_MS } from '../utils/passwordReset.js';
 import { createNotification, getPreferences } from '../utils/notifications.js';
-import { createMediaLoader, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
+import { createMediaLoader, decodeStudentIdImage, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
+import { assessRecognizedStudentCard } from '../services/studentEvidence.js';
+import { readStudentIdText } from '../services/studentIdOcr.js';
 import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
@@ -76,6 +78,7 @@ const COMPLETED_SESSIONS_LIMIT = 20;
 // needs six distinct completed-session outcomes, all averaging 1.0, and lasts
 // only one day. The event history in Rating is the source of truth.
 const SOCIAL_RATING_COOLDOWN = { qualifyingSessions: 6, threshold: 1, durationMs: 24 * HOUR_MS };
+const STUDENT_EVIDENCE_RETRY_MS = 5 * 60 * 1000;
 
 function normalizeEmail(email) {
   return email.trim().toLowerCase();
@@ -134,7 +137,7 @@ function assertNotInCooldown(user) {
 }
 
 // profilePhoto is needed to resolve uploaded photos; sportSkills for `sports`.
-const PUBLIC_USER_FIELDS = 'name bio hometown profilePicture profilePhoto sports sportSkills skillLevel socialRating totalRatings';
+const PUBLIC_USER_FIELDS = 'name bio hometown profilePicture profilePhoto sports sportSkills skillLevel socialRating totalRatings studentVerificationStatus';
 
 function publicUserQuery(id) {
   return User.findById(id).select(PUBLIC_USER_FIELDS);
@@ -1108,6 +1111,7 @@ const resolvers = {
     sportSkills: (user) => sportSkillsOf(user),
     availability: (user) => user.availability || [],
     profilePicture: (user, _, context) => profilePictureOf(user, context),
+    studentVerified: (user) => user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED',
     profileComplete: (user) => profileSetupMissing(user).length === 0,
     profileSetupMissing: (user) => profileSetupMissing(user)
   },
@@ -1123,7 +1127,8 @@ const resolvers = {
     profilePicture: (user, _, context) => profilePictureOf(user, context),
     sports: (user) => sportSkillsOf(user).map(({ sport }) => sport),
     sportSkills: (user) => sportSkillsOf(user),
-    totalRatings: (user) => user.totalRatings || 0
+    totalRatings: (user) => user.totalRatings || 0,
+    studentVerified: (user) => user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED'
   },
 
   FriendRequest: {
@@ -1825,6 +1830,41 @@ const resolvers = {
       user.universityEmailVerifiedAt = new Date();
       await user.save();
       return { success: true, message: 'University email verified.', userId: user.id };
+    },
+
+    submitStudentIdVerification: async (_, { image, consent }, context) => {
+      const user = requireUser(context);
+      if (!consent) return { success: false, status: 'UNVERIFIED', message: 'Consent is required before FieldDay can read a student ID image.' };
+      if (!user.universityEmailVerified || !isUniversityEmail(user.universityEmail)) {
+        return { success: false, status: 'UNVERIFIED', message: 'Verify your .edu email before submitting a student ID image.' };
+      }
+      if (user.studentVerificationLastAttemptAt && Date.now() - user.studentVerificationLastAttemptAt.getTime() < STUDENT_EVIDENCE_RETRY_MS) {
+        return { success: false, status: user.studentVerificationStatus || 'UNVERIFIED', message: 'Try another student-ID scan in a few minutes.' };
+      }
+
+      let imageBytes;
+      try {
+        imageBytes = decodeStudentIdImage(image).data;
+        user.studentVerificationLastAttemptAt = new Date();
+        await user.save();
+        const recognizedText = await readStudentIdText(imageBytes);
+        const result = assessRecognizedStudentCard({
+          displayName: user.name,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: user.universityEmailVerified,
+          recognizedText
+        });
+
+        user.studentVerificationStatus = result.decision === 'VERIFIED' ? 'EMAIL_AND_CARD_MATCHED' : 'REVIEW_REQUIRED';
+        user.studentVerificationMethod = 'verified-edu-plus-transient-ocr';
+        user.studentVerificationVerifiedAt = result.decision === 'VERIFIED' ? new Date() : null;
+        await user.save();
+        return { success: result.decision === 'VERIFIED', status: user.studentVerificationStatus, message: result.reason };
+      } finally {
+        // Best-effort memory hygiene: the source image is neither persisted nor
+        // logged, and its buffer is overwritten once OCR has finished/failed.
+        imageBytes?.fill(0);
+      }
     },
 
     requestPasswordReset: async (_, { email }) => {
