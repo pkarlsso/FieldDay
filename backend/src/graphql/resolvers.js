@@ -17,6 +17,7 @@ import { RESET_CODE_TTL_MS } from '../utils/passwordReset.js';
 import { createNotification, getPreferences } from '../utils/notifications.js';
 import { createMediaLoader, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
 import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
+import { collectDiscoveryResults } from '../utils/collectDiscoveryResults.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
   bestEffort as bestEffortGorse,
@@ -1239,16 +1240,8 @@ const resolvers = {
       // MongoDB's $near already orders by distance. Sorting again would put
       // the newest sessions first, even when they are hundreds of miles away.
       if (!filter.origin) candidates.sort({ createdAt: -1 });
-      const sessions = [];
       const cursor = candidates.cursor();
-      try {
-        for await (const session of cursor) {
-          if (skillRangeMatches(session, filter)) sessions.push(session);
-          if (sessions.length === MAX_DISCOVERY_RESULTS) break;
-        }
-      } finally {
-        await cursor.close();
-      }
+      const sessions = await collectDiscoveryResults(cursor, (session) => skillRangeMatches(session, filter), MAX_DISCOVERY_RESULTS);
       await Session.populate(sessions, ['participants', 'host']);
       return sessions
         .map((session) => {
