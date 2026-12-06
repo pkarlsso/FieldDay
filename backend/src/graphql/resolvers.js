@@ -18,6 +18,7 @@ import { createNotification, getPreferences } from '../utils/notifications.js';
 import { createMediaLoader, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
 import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
 import { discoveryViewportQuery, validateDiscoveryViewport } from '../utils/discoveryBounds.js';
+import { collectDiscoveryResults } from '../utils/collectDiscoveryResults.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
   bestEffort as bestEffortGorse,
@@ -49,6 +50,8 @@ const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_PERIODS = ['MORNING', 'AFTERNOON', 'EVENING'];
 const MAX_INVITEES = 49;
 const DEFAULT_DISCOVERY_RADIUS_MILES = 25;
+const MAX_DISCOVERY_RADIUS_MILES = 12500;
+const MAX_DISCOVERY_RESULTS = 500;
 const MAX_VIEWPORT_DISCOVERY_RESULTS = 100;
 const MILES_TO_METERS = 1609.344;
 const SESSION_LIMITS = { sport: 30, location: 255, venueDetail: 160, minParticipants: 2, maxParticipants: 50 };
@@ -942,6 +945,8 @@ function validateDiscoveryFilter(filter = {}) {
   const normalized = { ...filter };
   if (normalized.viewportBounds) {
     normalized.viewportBounds = validateDiscoveryViewport(normalized.viewportBounds);
+    normalized.origin = undefined;
+    normalized.maxDistanceMiles = undefined;
   }
   if (normalized.origin) {
     const { longitude, latitude } = normalized.origin;
@@ -950,8 +955,10 @@ function validateDiscoveryFilter(filter = {}) {
     }
   }
   if (normalized.maxDistanceMiles !== undefined
-    && (!Number.isFinite(normalized.maxDistanceMiles) || normalized.maxDistanceMiles <= 0)) {
-    throw new Error('maxDistanceMiles must be greater than zero');
+    && (!Number.isFinite(normalized.maxDistanceMiles)
+      || normalized.maxDistanceMiles <= 0
+      || normalized.maxDistanceMiles > MAX_DISCOVERY_RADIUS_MILES)) {
+    throw new Error(`maxDistanceMiles must be greater than zero and no more than ${MAX_DISCOVERY_RADIUS_MILES}`);
   }
   if (normalized.maxDistanceMiles !== undefined && !normalized.origin) {
     throw new Error('origin is required when maxDistanceMiles is provided');
@@ -1252,25 +1259,26 @@ const resolvers = {
 
     getSessions: async (_, { status, filter: input }, context) => {
       const { query, filter } = discoveryQuery(status, input, context.currentUser);
-      const sessionsQuery = Session.find(query).sort({ createdAt: -1 });
-      if (filter.viewportBounds) {
-        const candidates = await sessionsQuery.lean();
-        const sessions = candidates
-          .filter((session) => skillRangeMatches(session, filter))
-          .slice(0, MAX_VIEWPORT_DISCOVERY_RESULTS);
-        await Session.populate(sessions, ['participants', 'host']);
-        return sessions.map((session) => {
-          session._distanceMiles = distanceMiles(session, filter.origin);
-          return session;
-        });
-      }
-      const sessions = await sessionsQuery.populate('participants').populate('host');
-      return sessions
-        .filter((session) => skillRangeMatches(session, filter))
-        .map((session) => {
-          session._distanceMiles = distanceMiles(session, filter.origin);
-          return session;
-        });
+      const sessionsQuery = Session.find(query);
+      const isRadiusSearch = Boolean(filter.origin) && !filter.viewportBounds;
+      // $near provides nearest-first ordering; list and viewport queries retain
+      // newest-first ordering.
+      if (!isRadiusSearch) sessionsQuery.sort({ createdAt: -1 });
+      const cursor = sessionsQuery.lean().cursor();
+      const resultLimit = filter.viewportBounds
+        ? MAX_VIEWPORT_DISCOVERY_RESULTS
+        : MAX_DISCOVERY_RESULTS;
+      const sessions = await collectDiscoveryResults(
+        cursor,
+        (session) => skillRangeMatches(session, filter),
+        resultLimit
+      );
+      await Session.populate(sessions, ['participants', 'host']);
+      return sessions.map((session) => {
+        session.id = String(session._id);
+        session._distanceMiles = distanceMiles(session, filter.origin);
+        return session;
+      });
     },
 
     recommendedSessions: async (_, options, context) => {
