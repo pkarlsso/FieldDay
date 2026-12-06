@@ -5,9 +5,8 @@ verification route rather than the production demo bypass.
 
 **Environment:** FieldDay's dedicated HTTPS staging API Gateway stage, backed
 by `fieldday-api-staging`, its separate MongoDB database, and Amazon SES in
-`us-east-2`. Staging was configured with `AUTH_DEMO_BYPASS=false`,
-`EMAIL_PROVIDER=ses`, and the verified FieldDay sender. Production was not
-changed.
+`us-east-2`. Staging used the normal email-verification flow and the verified
+FieldDay sender. No production configuration was changed.
 
 **Execution:** Submitted one non-production signup using a controlled Gmail
 alias and a disposable test password. No password or verification code is

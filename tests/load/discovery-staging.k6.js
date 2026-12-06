@@ -2,29 +2,16 @@
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import { Trend } from 'k6/metrics';
+import { assertSafeStagingTarget } from '../../scripts/staging-target.js';
 
 // Deliberately requires an explicit non-production endpoint. Load tests are
 // only for a dedicated staging environment with an approved traffic budget.
 const baseUrl = (__ENV.FIELD_DAY_LOAD_URL || '').replace(/\/$/, '');
 if (!baseUrl) fail('Set FIELD_DAY_LOAD_URL to the approved staging API URL.');
-const target = /^https?:\/\/([a-z0-9.-]+)(?::\d+)?(\/[^?#\s]*)?$/i.exec(baseUrl);
-if (!target) fail('FIELD_DAY_LOAD_URL must be a complete staging URL.');
-const host = target[1].toLowerCase();
-const path = target[2] || '/';
-const isLocal = host === 'localhost' || host === '127.0.0.1';
-const looksLikeStaging = /(^|[.-])(?:staging|stage|test)([.-]|$)/.test(host)
-  || (/^[a-z0-9]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com$/.test(host)
-    && /^\/(?:staging|stage|test)(?:\/|$)/i.test(path));
-const knownProduction = [
-  'sgbtn5pq84.execute-api.us-east-2.amazonaws.com',
-  'fieldday-api-prod',
-  'elasticbeanstalk.com',
-];
-if (!isLocal && !/^https:\/\//i.test(baseUrl)) {
-  fail('Refusing a non-HTTPS non-local target. Use approved staging.');
-}
-if (knownProduction.some((productionHost) => host.includes(productionHost)) || (!isLocal && !looksLikeStaging)) {
-  fail('Refusing to load test a production or ambiguous URL. Use approved staging.');
+try {
+  assertSafeStagingTarget(baseUrl);
+} catch (error) {
+  fail(error.message);
 }
 
 const discoveryDuration = new Trend('discovery_duration', true);
