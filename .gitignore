@@ -4,7 +4,6 @@ node_modules/
 *.log
 .DS_Store
 assets/
-plan.md
 
 # Personal execution roadmap. Kept locally so it can evolve while release work
 # is split across reviewable pull requests.

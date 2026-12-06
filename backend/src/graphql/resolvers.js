@@ -1235,13 +1235,22 @@ const resolvers = {
 
     getSessions: async (_, { status, filter: input }, context) => {
       const { query, filter } = discoveryQuery(status, input, context.currentUser);
-      const sessions = await Session.find(query)
-        .populate('participants')
-        .populate('host')
-        .sort({ createdAt: -1 })
-        .limit(MAX_DISCOVERY_RESULTS);
+      const candidates = Session.find(query);
+      // MongoDB's $near already orders by distance. Sorting again would put
+      // the newest sessions first, even when they are hundreds of miles away.
+      if (!filter.origin) candidates.sort({ createdAt: -1 });
+      const sessions = [];
+      const cursor = candidates.cursor();
+      try {
+        for await (const session of cursor) {
+          if (skillRangeMatches(session, filter)) sessions.push(session);
+          if (sessions.length === MAX_DISCOVERY_RESULTS) break;
+        }
+      } finally {
+        await cursor.close();
+      }
+      await Session.populate(sessions, ['participants', 'host']);
       return sessions
-        .filter((session) => skillRangeMatches(session, filter))
         .map((session) => {
           session._distanceMiles = distanceMiles(session, filter.origin);
           return session;
