@@ -272,7 +272,7 @@ export default function EditProfileScreen({ navigation, route }) {
         {onboarding ? (
           <Card>
             <Text style={styles.intro}>
-              Add the sports you play and when you are usually free, so other players know who they are meeting. A photo, bio and hometown are optional.
+              Add when you are usually free, so other players know who they are meeting. Sports, a photo, bio and hometown are optional.
             </Text>
           </Card>
         ) : null}
@@ -324,7 +324,7 @@ export default function EditProfileScreen({ navigation, route }) {
 
         <Card>
           <Text style={styles.sectionTitle}>Sports preferences</Text>
-          <Text style={styles.hint}>Required: add at least one. Skill level: 1 = just starting out, 5 = very experienced</Text>
+          <Text style={styles.hint}>Optional: with no sports, you are recommended sessions of every sport nearby. Skill level: 1 = just starting out, 5 = very experienced</Text>
           <View style={{ gap: 10 }}>
             {skills.map(({ sport, skillLevel }) => (
               <View key={sport} style={styles.skillCard}>
@@ -349,7 +349,7 @@ export default function EditProfileScreen({ navigation, route }) {
               </View>
             ))}
           </View>
-          {skills.length === 0 && <Text style={styles.hint}>No sports yet. Add one below.</Text>}
+          {skills.length === 0 && <Text style={styles.hint}>No sports picked, so you will see every sport. Add one below to focus your recommendations.</Text>}
 
           <View style={styles.addRow}>
             <TextInput
