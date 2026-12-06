@@ -45,5 +45,8 @@ export const sports = {
 export const fallbackSport = { icon: 'dumbbell', color: colors.purple };
 
 export function getSportConfig(sport) {
-  return sports[sport] || fallbackSport;
+  if (typeof sport !== 'string') return fallbackSport;
+  const normalized = sport.trim().toLowerCase();
+  const name = Object.keys(sports).find((key) => key.toLowerCase() === normalized);
+  return name ? sports[name] : fallbackSport;
 }
