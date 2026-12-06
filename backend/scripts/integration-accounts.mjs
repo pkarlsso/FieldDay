@@ -354,11 +354,24 @@ try {
   assert.deepEqual((await User.findById(guest._id)).friends.map(String), [ids.host], 'accepted friendship is mutual');
   assert.deepEqual((await User.findById(host._id)).friends.map(String), [ids.guest]);
 
+  // TC-FR11-01: the recipient can see the request in their in-app
+  // notifications within 5 seconds of it being sent.
+  const sentAt = performance.now();
   const declined = (await ok(
     `mutation($id:ID!){sendFriendRequest(recipientId:$id){${requestFields}}}`,
     { id: ids.outsider },
     host
   )).sendFriendRequest;
+  let inbox = [];
+  while (performance.now() - sentAt < 5000) {
+    inbox = (await ok('query{getNotifications{type title}}', {}, outsider)).getNotifications;
+    if (inbox.some((n) => n.type === 'friend_request')) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const notifiedMs = performance.now() - sentAt;
+  assert.ok(inbox.some((n) => n.type === 'friend_request' && n.title === 'New friend request'), 'the request shows in the recipient\'s notifications');
+  assert.ok(notifiedMs < 5000, `friend request notification took ${Math.round(notifiedMs)} ms; the limit is 5000 ms`);
+  logger.info(`Friend request notification visible to the recipient in ${Math.round(notifiedMs)} ms (limit 5000 ms)`);
   const decline = await ok(
     `mutation($id:ID!){declineFriendRequest(requestId:$id){${requestFields}}}`,
     { id: declined.id },

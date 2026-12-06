@@ -3,6 +3,7 @@
 This directory keeps the verification records that support the FieldDay software development plan. It lives in `doc/testing` because the records describe verification across the mobile frontend, GraphQL backend, and CI workflow.
 
 - [Verification test inventory](verification-test-inventory.md) lists each requirement, its test, owner, automation status, CI plan, and evidence.
+- [System-test status](system-test-status.md) is the short live view of what is already proven, what still needs a staging or physical-device run, and the issue that owns each remaining system test.
 - [Manual test template](manual-test-template.md) is used whenever a person tests a critical workflow or records a defect.
 - [Android development build](../android-development-build.md) documents the local emulator/device workflow; [Android build smoke evidence](manual-android-development-build-2026-12-05.md) records the first verified install and launch.
 - [Manual iOS session-flow report](manual-ios-session-flow-2026-09-20.md) records the first completed Device Hub test.
