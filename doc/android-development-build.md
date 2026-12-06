@@ -81,6 +81,22 @@ npm run start --workspace frontend
 
 This is a local native development build, not a signed release APK/AAB or a production installation. `npm run check` validates the repository and Expo export but does not build, install, or launch the native app on an emulator.
 
+## Connect to a local backend
+
+Set `EXPO_PUBLIC_API_URL` in `frontend/.env` to the GraphQL endpoint the Android target can reach:
+
+- Android emulator: use `http://10.0.2.2:4000/graphql` when the backend runs on the host machine. The emulator uses `10.0.2.2` to reach the host; `127.0.0.1` inside Android refers to the emulator itself.
+- Physical device: use the host machine's LAN address, such as `http://192.168.1.20:4000/graphql`, and ensure the device and host can reach each other on that network.
+- Approved remote test backend: use its HTTPS GraphQL URL.
+
+Start the backend from the repository root with `npm run start --workspace backend`, then run the frontend command described above. Restart Expo after changing frontend environment variables. Use an isolated development or test database, never production test data. Keep credentials and `.env` files out of Git.
+
+## Configure Google sign-in
+
+The frontend reads the Android and web OAuth client IDs from `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`. Configure the Android client for the application package and signing certificate used by the build. Configure the web client as the backend audience and ensure both IDs are accepted by the backend's `GOOGLE_CLIENT_IDS` allowlist. Rebuild the native app after changing OAuth configuration.
+
+Client IDs are public identifiers, not secrets. Never embed Google client secrets or commit signing credentials. A successful Android build does not verify OAuth: confirm the OAuth project, package name, signing-certificate fingerprint, backend audience and allowlist, consent-screen tester access, then complete a real sign-in on the target build. Expo Go is not a substitute for this native development build.
+
 ## Setup verification
 
 From the repository root, run the standard repository check:
