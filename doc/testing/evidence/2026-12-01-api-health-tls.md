@@ -8,18 +8,18 @@ rest.
 
 ## Target
 
-`https://sgbtn5pq84.execute-api.us-east-2.amazonaws.com/health`
+`https://production-api.example.com/health`
 
 ## Commands
 
 ```bash
 curl --fail --silent --show-error --max-time 20 \
   -D health-headers.txt -o health-body.txt \
-  https://sgbtn5pq84.execute-api.us-east-2.amazonaws.com/health
+  https://production-api.example.com/health
 
 openssl s_client \
-  -connect sgbtn5pq84.execute-api.us-east-2.amazonaws.com:443 \
-  -servername sgbtn5pq84.execute-api.us-east-2.amazonaws.com \
+  -connect production-api.example.com:443 \
+  -servername production-api.example.com \
   -tls1_2 </dev/null
 ```
 

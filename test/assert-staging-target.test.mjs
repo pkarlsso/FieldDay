@@ -24,5 +24,8 @@ test('rejects the known FieldDay production API', () => {
 });
 
 test('rejects ambiguous non-local hosts', () => {
+  for (const target of ['http://192.0.2.1', 'https://latest.example.com', 'https://backstage.example.com', 'https://api.example.com/staging']) {
+    assert.throws(() => assertSafeStagingTarget(target));
+  }
   assert.throws(() => assertSafeStagingTarget('https://api.example.com/graphql'), /staging or test host/);
 });

@@ -6,7 +6,7 @@
 ## Read-only baseline
 
 At 2026-12-01 19:02 UTC, the FieldDay AWS account reported the production
-Elastic Beanstalk environment `fieldday-api-prod-v2` as `Ready`, `Green`, and
+Elastic Beanstalk environment as `Ready`, `Green`, and
 `Ok`. Enhanced health showed one healthy instance and no reported causes.
 
 At the subsequent console check on the same date, the single enhanced-health
@@ -15,8 +15,7 @@ ten-second monitoring window contained no traffic at that instant. This is
 useful current-health evidence, but instance runtime is not a measured 30-day
 service-uptime calculation.
 
-The environment is deployed from `main` as
-`main-e5465174a2776d3825bd290e4eb8585b70a1853d-42547837618-1`.
+The environment was running a release deployed from `main`.
 
 ## Monitoring configuration observed
 

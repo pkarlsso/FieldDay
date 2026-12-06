@@ -1,4 +1,5 @@
-import { isIP } from 'node:net';
+import { realpathSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 export function assertSafeStagingTarget(rawUrl) {
   let url;
@@ -9,18 +10,20 @@ export function assertSafeStagingTarget(rawUrl) {
   }
 
   const host = url.hostname.toLowerCase();
-  const isLocal = host === 'localhost' || host === '127.0.0.1' || isIP(host) !== 0;
+  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
   // API Gateway execution URLs use an opaque API id in the hostname. Permit
   // those only when the path explicitly selects a staging/test stage; this
   // keeps the production default stage unscannable.
-  const looksLikeStaging = host.includes('staging') || host.includes('stage') || host.includes('test')
-    || /\/(?:staging|stage|test)(?:\/|$)/i.test(url.pathname);
+  const looksLikeStaging = /(^|[.-])(?:staging|stage|test)([.-]|$)/.test(host)
+    || (/^[a-z0-9]+\.execute-api\.[a-z0-9-]+\.amazonaws\.com$/.test(host)
+      && /^\/(?:staging|stage|test)(?:\/|$)/i.test(url.pathname));
   const knownProduction = [
     'sgbtn5pq84.execute-api.us-east-2.amazonaws.com',
     'fieldday-api-prod-v2'
   ];
 
-  if (url.protocol !== 'https:' && !isLocal) {
+  if (url.username || url.password || url.search || url.hash
+    || (url.protocol !== 'https:' && !(isLocal && url.protocol === 'http:'))) {
     throw new Error('Only https staging targets are allowed outside local development.');
   }
   if (knownProduction.some((productionHost) => host.includes(productionHost))) {
@@ -32,7 +35,7 @@ export function assertSafeStagingTarget(rawUrl) {
   return url.toString();
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     const target = assertSafeStagingTarget(process.argv[2]);
     console.log(`Approved safe system-test target: ${target}`);

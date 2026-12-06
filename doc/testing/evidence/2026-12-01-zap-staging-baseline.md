@@ -6,7 +6,7 @@ A non-destructive OWASP ZAP baseline scan was run against the approved staging
 API only:
 
 ```text
-https://lnt6maanv3.execute-api.us-east-2.amazonaws.com/staging
+https://staging-api.example.com/staging
 ```
 
 The target passed the repository's staging-target guard. The scan used ZAP
