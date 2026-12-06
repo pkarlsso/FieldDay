@@ -1,7 +1,7 @@
 # k6 isolated staging result — 2026-12-01
 
-**Purpose:** Run the public-discovery k6 script against FieldDay's isolated
-staging backend. This is a conservative smoke run, not evidence that the
+**Purpose:** Run the public-discovery k6 script against FieldDay's staging
+backend. This is a conservative smoke run, not evidence that the
 1,000-concurrent-user acceptance target has been met.
 
 **Environment:** macOS local runner; k6 2.4.0; FieldDay branch
