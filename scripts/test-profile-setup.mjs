@@ -20,13 +20,24 @@ const PNG = dataUri('image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
 const WEBP = dataUri('image/webp', [...Buffer.from('RIFF'), 20, 0, 0, 0, ...Buffer.from('WEBPVP8 ')]);
 
 await runTest(harness, async () => {
-  const [alice, bob] = await createUsers(['alice', 'bob']);
+  // 'carol' is created later for the session-photo check, so the no-sports
+  // user is 'dana'.
+  const [alice, bob, dana] = await createUsers(['alice', 'bob', 'dana']);
 
   // ---- A new account starts with setup incomplete ---------------------------
   const start = (await ok(ME, {}, await fresh(alice))).me;
   assert.equal(start.profileComplete, false);
-  assert.deepEqual(start.profileSetupMissing, ['sports', 'availability'], 'the sign-up name counts and a photo is optional');
+  assert.deepEqual(start.profileSetupMissing, ['availability'], 'the sign-up name counts; sports and a photo are optional');
   console.log('✓ New accounts report which setup steps are missing');
+
+  // ---- TC-FR3-03: sports are optional (#569) ---------------------------------
+  const noSports = (await ok(UPDATE, {
+    i: { sportSkills: [], availability: [{ day: 'WED', periods: ['EVENING'] }] }
+  }, await fresh(dana))).updateProfile;
+  assert.equal(noSports.profileComplete, true, 'a profile with no sports finishes setup');
+  assert.deepEqual(noSports.profileSetupMissing, []);
+  assert.deepEqual((await ok(ME, {}, await fresh(dana))).me.sportSkills, [], 'and keeps no sports');
+  console.log('✓ A profile with no sports is complete');
 
   // ---- Photos are uploaded and referenced, never taken as a raw string -------
   for (const bad of [
@@ -70,6 +81,10 @@ await runTest(harness, async () => {
     }
   }, await fresh(alice))).updateProfile;
   assert.equal(saved.name, 'Alice Ace');
+
+  await fails(UPDATE, { i: { name: 'person@example.edu' } }, await fresh(alice), 'display name');
+  await fails(UPDATE, { i: { name: 'A' } }, await fresh(alice), 'at least 2');
+  await fails(UPDATE, { i: { name: 'Alice Changed' } }, await fresh(alice), 'change your display name again');
   assert.equal(saved.profilePicture, JPEG, 'the profile shows the uploaded photo');
   assert.deepEqual(saved.availability, [
     { day: 'MON', periods: ['EVENING'] },
@@ -92,6 +107,16 @@ await runTest(harness, async () => {
   const bobView = (await ok(ME, {}, await fresh(bob))).me;
   assert.deepEqual([bobView.name, bobView.bio, bobView.profilePicture, bobView.availability], ['bob', '', '', []], 'each user\'s profile is separate');
   console.log('✓ The saved profile loads for its owner only');
+
+  // ---- TC-FR3-02: an edited skill level persists within 2 seconds -----------
+  const editStarted = performance.now();
+  await ok(UPDATE, { i: { sportSkills: [{ sport: 'Pickleball', skillLevel: 2 }] } }, await fresh(alice));
+  const afterEdit = (await ok(ME, {}, await fresh(alice))).me;
+  const persistedMs = performance.now() - editStarted;
+  assert.deepEqual(afterEdit.sportSkills, [{ sport: 'Pickleball', skillLevel: 2 }], 'the new skill level reads back');
+  assert.ok(persistedMs < 2000, `saving and reloading the skill level took ${Math.round(persistedMs)} ms; the limit is 2000 ms`);
+  await ok(UPDATE, { i: { sportSkills: [{ sport: 'Pickleball', skillLevel: 4 }] } }, await fresh(alice));
+  console.log(`✓ An edited skill level persists in ${Math.round(persistedMs)} ms (limit 2000 ms)`);
 
   // ---- Changing and removing the photo -------------------------------------
   const replacement = (await ok(UPLOAD, { p: OTHER_JPEG }, await fresh(alice))).uploadProfilePhoto;

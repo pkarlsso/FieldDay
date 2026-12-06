@@ -58,6 +58,7 @@ try {
     await step(`Signed up and verified player ${i + 1}/${count}`);
   }
   const created = [];
+  const sessionCreationStartedAtMs = Date.now();
   for (let i = 0; i < count; i++) {
     const sport = sports[i % sports.length];
     const input = { sport, startsAt: new Date(Date.now() + (i + 2) * 3600000).toISOString(), location: `${tag} Purdue court ${i + 1}`, locationPoint: { longitude: center.longitude + (i % 5) * 0.001, latitude: center.latitude + Math.floor(i / 5) * 0.001 }, maxParticipants: 8, skillLevel: 2 };
@@ -65,6 +66,7 @@ try {
     created.push(result.createSession);
     await step(`Created ${sport} session ${i + 1}/${count}`);
   }
+  const sessionCreationElapsedMs = Date.now() - sessionCreationStartedAtMs;
   const before = await call('query($o:LocationPointInput){recommendedSessions(origin:$o,limit:5){session{id sport} reasons}}', { o: center }, users[0]);
   let joined = 0;
   for (let i = 0; i < count; i++) {
@@ -112,6 +114,6 @@ try {
     }
     assert.equal(gorseFeedbackCount, users.length, 'all synthetic join events must reach Gorse');
   }
-  console.log(JSON.stringify({ httpLoad, gorseUsersWithJoinFeedback: gorseFeedbackCount, database: parsed.pathname.slice(1), run: tag, users: users.length, sessions: created.length, joins: joined, friendRequests: count, accepted: Math.ceil(count / 2), unreadNotificationsForPlayer3: notifications.getUnreadNotificationCount, nearbyBasketballSessions: search.getSessions.length, ratingsSubmitted: 1, recommendationsBefore: before.recommendedSessions.map(x => x.session.sport), recommendationsAfter: after.recommendedSessions.map(x => x.session.sport), note: 'Synthetic data; timing shifted only for the rating test. Ranking changes and real push delivery are not guaranteed.' }, null, 2));
+  console.log(JSON.stringify({ httpLoad, sessionCreation: { sessions: created.length, elapsedMs: sessionCreationElapsedMs }, gorseUsersWithJoinFeedback: gorseFeedbackCount, database: parsed.pathname.slice(1), run: tag, users: users.length, sessions: created.length, joins: joined, friendRequests: count, accepted: Math.ceil(count / 2), unreadNotificationsForPlayer3: notifications.getUnreadNotificationCount, nearbyBasketballSessions: search.getSessions.length, ratingsSubmitted: 1, recommendationsBefore: before.recommendedSessions.map(x => x.session.sport), recommendationsAfter: after.recommendedSessions.map(x => x.session.sport), note: 'Synthetic data; timing shifted only for the rating test. Ranking changes and real push delivery are not guaranteed.' }, null, 2));
 } catch (error) { console.error('Simulation failed:', error.message); process.exitCode = 1; }
 finally { await server.stop(); await mongoose.disconnect(); }

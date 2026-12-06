@@ -4,6 +4,7 @@ node_modules/
 *.log
 .DS_Store
 assets/
+plan.md
 
 .vscode/github-accounts.json
 

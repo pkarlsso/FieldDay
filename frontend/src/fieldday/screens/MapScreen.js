@@ -7,6 +7,7 @@ import { formatSessionTime, playersLabel, skillLabel } from '../sessionInfo';
 import { useSessionUpdates } from '../useSessionUpdates';
 import { colors, getSportConfig } from '../theme';
 import logger from '../../logger';
+import { graphql } from '../../api';
 
 const useGoogleMaps = process.env.EXPO_PUBLIC_MAP_PROVIDER === 'google';
 const DEFAULT_REGION = {
@@ -41,6 +42,8 @@ function hasCoordinates(session) {
   return Number.isFinite(session?.locationPoint?.coordinates?.[0]) && Number.isFinite(session?.locationPoint?.coordinates?.[1]);
 }
 
+const RECORD_SESSION_OPEN = 'mutation($sessionId:ID!){recordSessionOpen(sessionId:$sessionId)}';
+
 export default function MapScreen({ navigation }) {
   const [region, setRegion] = useState(DEFAULT_REGION);
   const [loading, setLoading] = useState(true);
@@ -73,6 +76,7 @@ export default function MapScreen({ navigation }) {
       sport: session.sport,
       startsAt: session.startsAt,
       location: session.location,
+      venueDetail: session.venueDetail,
       skillLevel: session.skillLevel,
       skillRange: session.skillRange,
       maxParticipants: session.maxParticipants,
@@ -110,13 +114,19 @@ export default function MapScreen({ navigation }) {
             <SessionMarkerIcon sport={session.sport} selected={session.id === selectedSessionId} />
             <Callout
               tooltip
-              onPress={() => navigation?.navigate('SessionDetails', { sessionId: session.id })}
+              onPress={() => {
+                // Best-effort feedback contains no raw map click or location
+                // trail; the backend authorizes visibility before recording it.
+                graphql(RECORD_SESSION_OPEN, { sessionId: session.id }).catch(() => {});
+                navigation?.navigate('SessionDetails', { sessionId: session.id });
+              }}
               accessibilityLabel={`Open ${session.sport} session details`}
             >
               <View style={styles.calloutCard}>
                 <Text style={styles.calloutSport}>{session.sport}</Text>
                 <Text style={styles.calloutDetail}>{formatSessionTime(session.startsAt)}</Text>
                 <Text style={styles.calloutDetail}>{session.location}</Text>
+                {session.venueDetail ? <Text style={styles.calloutDetail}>Meet at: {session.venueDetail}</Text> : null}
                 {session.maxParticipants ? (
                   <Text style={styles.calloutDetail}>{playersLabel(session)} • {skillLabel(session)}</Text>
                 ) : null}

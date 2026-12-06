@@ -1,0 +1,75 @@
+name: Verify / Staging Backend Deployment
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-staging-backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: fieldday-staging-backend
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: us-east-2
+  EB_APPLICATION: fieldday-api
+  EB_ENVIRONMENT: fieldday-api-staging
+  EB_BUCKET: elasticbeanstalk-us-east-2-545595342317
+  API_HEALTH_URL: https://lnt6maanv3.execute-api.us-east-2.amazonaws.com/staging/health
+
+jobs:
+  deploy:
+    name: Deploy isolated staging backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS credentials through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: arn:aws:iam::545595342317:role/FieldDayGitHubStagingDeployRole
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: '545595342317'
+          role-session-name: FieldDayStagingDeploy
+
+      - name: Package Elastic Beanstalk source bundle
+        run: |
+          cd backend
+          zip -r ../fieldday-backend.zip . -x '.env' 'node_modules/*'
+
+      - name: Upload and deploy the backend
+        env:
+          VERSION_LABEL: dev-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          BUNDLE_KEY="fieldday/deployments/${VERSION_LABEL}.zip"
+          aws s3 cp fieldday-backend.zip "s3://${EB_BUCKET}/${BUNDLE_KEY}"
+          aws elasticbeanstalk create-application-version \
+            --application-name "$EB_APPLICATION" \
+            --version-label "$VERSION_LABEL" \
+            --source-bundle "S3Bucket=${EB_BUCKET},S3Key=${BUNDLE_KEY}" \
+            --process
+          aws elasticbeanstalk update-environment \
+            --environment-name "$EB_ENVIRONMENT" \
+            --version-label "$VERSION_LABEL"
+          aws elasticbeanstalk wait environment-updated \
+            --environment-names "$EB_ENVIRONMENT"
+          DEPLOYED_VERSION=$(aws elasticbeanstalk describe-environments \
+            --environment-names "$EB_ENVIRONMENT" \
+            --query 'Environments[0].VersionLabel' --output text)
+          if [ "$DEPLOYED_VERSION" != "$VERSION_LABEL" ]; then
+            echo "Deployment did not install the requested version. Expected $VERSION_LABEL, got $DEPLOYED_VERSION."
+            exit 1
+          fi
+
+      - name: Verify deployed staging API health
+        run: curl --fail --retry 20 --retry-all-errors --retry-delay 15 "$API_HEALTH_URL"

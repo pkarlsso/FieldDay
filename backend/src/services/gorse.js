@@ -142,6 +142,20 @@ async function recordRecommendationReads(user, sessions) {
   await gorseRequest('/api/feedback', { method: 'PUT', body: feedback, config });
 }
 
+// A session-open is intentionally limited to an opaque user/session pair and
+// time. We do not send raw map coordinates, a route, or a click position.
+async function recordSessionOpen(user, session) {
+  const config = gorseConfig();
+  if (!config) return;
+  const feedback = {
+    FeedbackType: 'read',
+    UserId: gorseId('user', user._id, config.idSecret),
+    ItemId: gorseId('session', session._id, config.idSecret),
+    Timestamp: new Date().toISOString(),
+  };
+  await gorseRequest('/api/feedback', { method: 'PUT', body: [feedback], config });
+}
+
 async function recommendedSessionIds(user, limit = 50) {
   const config = gorseConfig();
   if (!config) return null;
@@ -206,6 +220,7 @@ export {
   hasGorseJoins,
   recommendedSessionIds,
   recordRecommendationReads,
+  recordSessionOpen,
   recordJoin,
   removeJoin,
   syncItems,

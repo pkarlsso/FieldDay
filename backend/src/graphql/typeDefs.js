@@ -13,6 +13,8 @@ const typeDefs = `#graphql
     availability: [Availability!]!
     socialRating: Float
     totalRatings: Int
+    universityEmailVerified: Boolean!
+    universityEmailVerifiedAt: String
     friends: [User]
     # When the user's cooldown ends (FR-8): their social rating dropped below 2,
     # so they can't create or join sessions until then. Only the signed-in user
@@ -117,6 +119,7 @@ const typeDefs = `#graphql
     # Older sessions without a stored end are given startsAt + 2 hours.
     endsAt: String!
     location: String!
+    venueDetail: String
     locationPoint: GeoPoint!
     skillRange: String
     # 1 beginner, 2 intermediate, 3 advanced. Null on older sessions.
@@ -239,6 +242,7 @@ const typeDefs = `#graphql
     # Optional: defaults to 2 hours after startsAt. At most 24 hours after it.
     endsAt: String
     location: String!
+    venueDetail: String
     locationPoint: LocationPointInput!
     # Ignored: the server derives the stored range from skillLevel. Kept so
     # older app builds that still send them are not rejected.
@@ -264,6 +268,7 @@ const typeDefs = `#graphql
     startsAt: String
     endsAt: String
     location: String
+    venueDetail: String
     locationPoint: LocationPointInput
     # Never below the number of players who have already joined.
     maxParticipants: Int
@@ -305,9 +310,11 @@ const typeDefs = `#graphql
     conversationId: ID!
     sender: ChatParticipant!
     body: String!
+    image: String
     createdAt: String!
     mine: Boolean!
     read: Boolean!
+    highlighted: Boolean!
   }
 
   type Conversation {
@@ -321,6 +328,10 @@ const typeDefs = `#graphql
     messages: [Message!]!
     unreadCount: Int!
     lastMessageAt: String
+    # Direct chats are always writable. Session chats are read-only 48 hours
+    # after the session ends, while remaining available as an archive.
+    canSend: Boolean!
+    sendUntil: String
   }
 
   type MessagePage {
@@ -411,6 +422,9 @@ const typeDefs = `#graphql
   # Changes to a session's roster are announced over Socket.IO; see
   # doc/realtime.md.
   type Mutation {
+    # Records an authenticated, visible session opening as an opaque Gorse
+    # read signal. The client never sends raw map-click coordinates.
+    recordSessionOpen(sessionId: ID!): Boolean!
     # The signed-in user becomes the host and first participant.
     createSession(input: CreateSessionInput!): Session
     # Fails if you host the session, already joined, it is full, joining has
@@ -444,6 +458,8 @@ const typeDefs = `#graphql
     login(email: String!, password: String!): AuthResult!
     resendTwoFactorCode(email: String!): AuthResult!
     verifyTwoFactorCode(email: String!, code: String!): AuthResult!
+    requestUniversityEmailVerification(email: String!): AuthResult!
+    verifyUniversityEmail(code: String!): AuthResult!
     requestPasswordReset(email: String!): AuthResult!
     resetPassword(email: String!, code: String!, newPassword: String!): AuthResult!
     googleSignIn(idToken: String!): AuthResult!
@@ -453,9 +469,13 @@ const typeDefs = `#graphql
     # updateProfile(input: { profilePhotoId }). Takes a JPEG, PNG or WebP data
     # URI of at most 150 KB. Uploads that are never saved are deleted after a day.
     uploadProfilePhoto(image: String!): UploadedMedia!
+    # Uploads a JPEG, PNG, or WebP image for one forthcoming chat message.
+    # The upload expires after a day unless sendMessage attaches it.
+    uploadChatImage(conversationId: ID!, image: String!): UploadedMedia!
     updateProfile(input: UpdateProfileInput!): User!
     getOrCreateDirectConversation(friendId: ID!): Conversation!
-    sendMessage(conversationId: ID!, body: String!, clientMessageId: String!): Message!
+    sendMessage(conversationId: ID!, body: String!, imageId: ID, clientMessageId: String!): Message!
+    toggleMessageHighlight(messageId: ID!): Message!
     markConversationRead(conversationId: ID!): Boolean!
     markNotificationRead(id: ID!): Notification!
     markAllNotificationsRead: Int!
