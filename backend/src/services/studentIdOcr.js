@@ -1,5 +1,9 @@
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const englishLanguageDataPath = join(dirname(require.resolve('@tesseract.js-data/eng/package.json')), '4.0.0_best_int');
 
 // OCR runs inside the FieldDay backend process. It receives a checked image
 // buffer, returns plain text to the caller, and does not write an image or the
@@ -17,11 +21,11 @@ function withTimeout(promise) {
 }
 
 export async function readStudentIdText(imageBytes) {
-  // Keep one English model per backend process. This avoids repeatedly
-  // downloading/loading language data for each card while the source image is
-  // still supplied per request and discarded by the caller.
+  // Keep one English model per backend process. Its files ship as a backend
+  // dependency, so the first scan does not need a runtime CDN request.
   workerPromise ||= import('tesseract.js').then(({ createWorker }) => createWorker('eng', undefined, {
     logger: () => {},
+    langPath: englishLanguageDataPath,
     // Language data is not user evidence, but it still belongs in ephemeral
     // server storage rather than the application checkout.
     cachePath: join(tmpdir(), 'fieldday-tesseract')
