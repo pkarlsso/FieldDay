@@ -75,10 +75,10 @@ await runTest(harness, async () => {
 
   // ---- student-only visibility --------------------------------------------
   await fails(CREATE, {
-    i: sessionInput({ visibility: 'STUDENT_ONLY', hostStudentVerified: true })
+    i: sessionInput({ visibility: 'STUDENT_ONLY' })
   }, await fresh(emailOnlyStudent), 'Confirm your student status');
   const studentOnly = (await ok(CREATE, {
-    i: sessionInput({ visibility: 'STUDENT_ONLY', hostStudentVerified: true })
+    i: sessionInput({ visibility: 'STUDENT_ONLY' })
   }, await fresh(studentHost))).createSession;
   ours.add(studentOnly.id);
   await fails(GET, { id: studentOnly.id }, await fresh(stranger), 'Session not found');

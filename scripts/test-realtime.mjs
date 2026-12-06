@@ -264,7 +264,7 @@ try {
   await Promise.all(Object.values(studentClients).map(connected));
   const studentHeard = Object.fromEntries(Object.entries(studentClients).map(([name, client]) => [name, watch(client)]));
   const studentOnly = (await ok(CREATE, {
-    input: validInput({ visibility: 'STUDENT_ONLY', hostStudentVerified: true })
+    input: validInput({ visibility: 'STUDENT_ONLY' })
   }, await User.findById(studentHost._id))).createSession.id;
   await Promise.all([
     studentHeard.studentHost.next(studentOnly, 'created'),
@@ -280,7 +280,7 @@ try {
   }, studentOnly);
   await User.updateOne({ _id: confirmedStudent._id }, { $set: { studentVerificationStatus: 'PENDING' } });
   const anotherStudentSession = (await ok(CREATE, {
-    input: validInput({ visibility: 'STUDENT_ONLY', hostStudentVerified: true })
+    input: validInput({ visibility: 'STUDENT_ONLY' })
   }, await User.findById(studentHost._id))).createSession.id;
   await studentHeard.studentHost.next(anotherStudentSession, 'created');
   await nothingFor({ confirmedStudent: studentHeard.confirmedStudent }, anotherStudentSession);
