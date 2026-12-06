@@ -11,7 +11,8 @@
     "lint:fix": "eslint . --fix",
     "sbom": "cyclonedx-npm --ignore-npm-errors --omit dev --workspace backend --workspace frontend --include-workspace-root --gather-license-texts --output-reproducible --spec-version 1.6 --output-format JSON --output-file doc/SBOM.json --validate && node scripts/complete-sbom-metadata.mjs",
     "test:logger": "node test-logger.js",
-    "test:unit": "node --test \"backend/test/unit/*.test.js\"",
+    "test:staging-target": "node --test test/assert-staging-target.test.mjs",
+    "test:unit": "node --test \"backend/test/unit/*.test.js\" test/assert-staging-target.test.mjs frontend/test/mapViewport.test.js",
     "build": "npm run build --workspace frontend",
     "check:backend": "node scripts/check-backend.mjs",
     "check": "node scripts/check.mjs",
@@ -34,7 +35,7 @@
   "devDependencies": {
     "@cyclonedx/cyclonedx-npm": "^6.0.1",
     "@eslint/js": "^9.39.5",
-    "@react-native/eslint-config": "^0.87.1",
+    "@react-native/eslint-config": "^0.88.1",
     "eslint": "^9.39.5",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
