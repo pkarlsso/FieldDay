@@ -108,6 +108,16 @@ await runTest(harness, async () => {
   assert.deepEqual([bobView.name, bobView.bio, bobView.profilePicture, bobView.availability], ['bob', '', '', []], 'each user\'s profile is separate');
   console.log('✓ The saved profile loads for its owner only');
 
+  // ---- TC-FR3-02: an edited skill level persists within 2 seconds -----------
+  const editStarted = performance.now();
+  await ok(UPDATE, { i: { sportSkills: [{ sport: 'Pickleball', skillLevel: 2 }] } }, await fresh(alice));
+  const afterEdit = (await ok(ME, {}, await fresh(alice))).me;
+  const persistedMs = performance.now() - editStarted;
+  assert.deepEqual(afterEdit.sportSkills, [{ sport: 'Pickleball', skillLevel: 2 }], 'the new skill level reads back');
+  assert.ok(persistedMs < 2000, `saving and reloading the skill level took ${Math.round(persistedMs)} ms; the limit is 2000 ms`);
+  await ok(UPDATE, { i: { sportSkills: [{ sport: 'Pickleball', skillLevel: 4 }] } }, await fresh(alice));
+  console.log(`✓ An edited skill level persists in ${Math.round(persistedMs)} ms (limit 2000 ms)`);
+
   // ---- Changing and removing the photo -------------------------------------
   const replacement = (await ok(UPLOAD, { p: OTHER_JPEG }, await fresh(alice))).uploadProfilePhoto;
   assert.ok(await Media.findById(upload.id), 'uploading a new photo keeps the saved one until the profile is saved');
