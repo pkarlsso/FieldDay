@@ -91,8 +91,7 @@ export default function ProfileScreen({ navigation }) {
       if (!permission.granted) throw new Error('Allow photo access to choose a student-ID image.');
       const picked = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        quality: 0.8,
-        base64: true,
+        quality: 1,
         selectionLimit: 1
       });
       if (picked.canceled) return;
@@ -100,8 +99,16 @@ export default function ProfileScreen({ navigation }) {
       if (!asset?.uri) throw new Error('Could not read that image. Try a different student-card image.');
       // iPhones commonly return HEIC. Re-encoding to JPEG also gives the
       // backend a single, validated input type without retaining the source.
-      const image = await ImageManipulator.manipulate(asset.uri).renderAsync();
-      const encoded = await image.saveAsync({ compress: 0.82, format: SaveFormat.JPEG, base64: true });
+      const editor = ImageManipulator.manipulate(asset.uri);
+      if (Math.max(asset.width, asset.height) > 1600) {
+        editor.resize(asset.width >= asset.height ? { width: 1600 } : { height: 1600 });
+      }
+      const image = await editor.renderAsync();
+      let encoded = await image.saveAsync({ compress: 0.75, format: SaveFormat.JPEG, base64: true });
+      if (encoded.base64?.length > 280_000) {
+        encoded = await image.saveAsync({ compress: 0.5, format: SaveFormat.JPEG, base64: true });
+      }
+      if (encoded.base64?.length > 280_000) throw new Error('This image is too large. Crop it to the card and try again.');
       if (!encoded.base64) throw new Error('Could not prepare that image. Try a clearer student-card image.');
       const data = await graphql(`
         mutation SubmitStudentIdVerification($image: String!, $consent: Boolean!) {

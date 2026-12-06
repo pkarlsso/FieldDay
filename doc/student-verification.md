@@ -13,7 +13,8 @@ person is currently enrolled at a particular school.
    this verification request.
 3. Tesseract runs in the FieldDay backend process and reads the card text in
    memory. The backend checks whether every substantial word in the user's
-   full FieldDay profile name appears in that text.
+   full FieldDay profile name and the verified email’s main institution label
+   appear in that text. This is a text match and cannot establish card authenticity.
 4. The backend records only the outcome (`EMAIL_AND_CARD_MATCHED`,
    `REVIEW_REQUIRED`, or `UNVERIFIED`), the verification method, and relevant
    timestamps. It never stores the source image, OCR text, or a card number in

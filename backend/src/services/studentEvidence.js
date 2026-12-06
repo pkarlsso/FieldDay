@@ -1,8 +1,4 @@
-// This helper evaluates *already extracted* student-card claims. It does not
-// perform OCR, does not retain an image, and never upgrades a user to a
-// government/identity-verified status. A real document-review provider must
-// own extraction, consent, retention, and human-review policy before this can
-// be connected to an upload endpoint.
+// Evaluates transient OCR text and synthetic review fixtures without retaining source images.
 
 function canonicalName(value) {
   return String(value || '')
@@ -51,6 +47,11 @@ function assessRecognizedStudentCard({ displayName, universityEmail, universityE
       reason: 'We could not find your full FieldDay profile name on that card. Use a clearer image or ask for review.',
       nameMatches: false
     };
+  }
+
+  const institution = emailDomain(universityEmail).split('.').at(-2);
+  if (!normalizedWords(recognizedText).includes(institution)) {
+    return { decision: 'REVIEW_REQUIRED', reason: 'Use a student card that shows the institution matching your verified email.' };
   }
 
   return {

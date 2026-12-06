@@ -97,7 +97,14 @@ function isUniversityEmail(email) {
   return typeof email === 'string' && /^[^@\s]+@[^@\s]+\.edu$/i.test(email.trim());
 }
 
+function resetStudentVerification(user) {
+  user.studentVerificationStatus = 'UNVERIFIED';
+  user.studentVerificationMethod = null;
+  user.studentVerificationVerifiedAt = null;
+}
+
 async function issueUniversityCode(user, email) {
+  resetStudentVerification(user);
   const code = generateCode();
   user.universityEmail = normalizeEmail(email);
   user.universityEmailVerified = false;
@@ -1838,15 +1845,28 @@ const resolvers = {
       if (!user.universityEmailVerified || !isUniversityEmail(user.universityEmail)) {
         return { success: false, status: 'UNVERIFIED', message: 'Verify your .edu email before submitting a student ID image.' };
       }
-      if (user.studentVerificationLastAttemptAt && Date.now() - user.studentVerificationLastAttemptAt.getTime() < STUDENT_EVIDENCE_RETRY_MS) {
-        return { success: false, status: user.studentVerificationStatus || 'UNVERIFIED', message: 'Try another student-ID scan in a few minutes.' };
+      if (user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED') {
+        return { success: true, status: user.studentVerificationStatus, message: 'Your student status is already confirmed.' };
       }
 
       let imageBytes;
       try {
         imageBytes = decodeStudentIdImage(image).data;
-        user.studentVerificationLastAttemptAt = new Date();
-        await user.save();
+        const attemptedAt = new Date();
+        const attempt = await User.updateOne({
+          _id: user._id,
+          name: user.name,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: true,
+          universityEmailVerifiedAt: user.universityEmailVerifiedAt,
+          $or: [
+            { studentVerificationLastAttemptAt: null },
+            { studentVerificationLastAttemptAt: { $lte: new Date(attemptedAt - STUDENT_EVIDENCE_RETRY_MS) } }
+          ]
+        }, { $set: { studentVerificationLastAttemptAt: attemptedAt } });
+        if (!attempt.matchedCount) {
+          return { success: false, status: user.studentVerificationStatus || 'UNVERIFIED', message: 'Refresh your profile or try another scan in a few minutes.' };
+        }
         const recognizedText = await readStudentIdText(imageBytes);
         const result = assessRecognizedStudentCard({
           displayName: user.name,
@@ -1855,11 +1875,27 @@ const resolvers = {
           recognizedText
         });
 
-        user.studentVerificationStatus = result.decision === 'VERIFIED' ? 'EMAIL_AND_CARD_MATCHED' : 'REVIEW_REQUIRED';
-        user.studentVerificationMethod = 'verified-edu-plus-transient-ocr';
-        user.studentVerificationVerifiedAt = result.decision === 'VERIFIED' ? new Date() : null;
-        await user.save();
-        return { success: result.decision === 'VERIFIED', status: user.studentVerificationStatus, message: result.reason };
+        const matched = result.decision === 'VERIFIED';
+        const status = matched ? 'EMAIL_AND_CARD_MATCHED' : 'REVIEW_REQUIRED';
+        const updated = await User.updateOne({
+          _id: user._id,
+          name: user.name,
+          nameUpdatedAt: user.nameUpdatedAt ?? null,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: true,
+          universityEmailVerifiedAt: user.universityEmailVerifiedAt,
+          studentVerificationLastAttemptAt: attemptedAt
+        }, {
+          $set: {
+            studentVerificationStatus: status,
+            studentVerificationMethod: 'verified-edu-plus-transient-ocr',
+            studentVerificationVerifiedAt: matched ? new Date() : null
+          }
+        });
+        if (!updated.matchedCount) {
+          return { success: false, status: 'UNVERIFIED', message: 'Your profile or university email changed during the scan. Try again.' };
+        }
+        return { success: matched, status, message: result.reason };
       } finally {
         // Best-effort memory hygiene: the source image is neither persisted nor
         // logged, and its buffer is overwritten once OCR has finished/failed.
@@ -2005,6 +2041,7 @@ const resolvers = {
         if (nextAllowedAt && nextAllowedAt > Date.now()) {
           throw new Error(`You can change your display name again after ${new Date(nextAllowedAt).toISOString()}`);
         }
+        resetStudentVerification(user);
         user.name = name;
         user.nameUpdatedAt = new Date();
       }

@@ -4,7 +4,7 @@ import Media from '../models/Media.js';
 const MAX_IMAGE_BYTES = 150 * 1024;
 const MAX_CHAT_IMAGE_BYTES = 1024 * 1024;
 // Student cards need enough resolution for OCR, but they are never persisted.
-const MAX_STUDENT_ID_BYTES = 4 * 1024 * 1024;
+const MAX_STUDENT_ID_BYTES = 210_000;
 const UNSAVED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 const DATA_URI_PATTERN = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 

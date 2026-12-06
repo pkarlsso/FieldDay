@@ -9,6 +9,15 @@ const validEmail = {
 };
 
 describe('assessStudentEvidence', () => {
+  it('requires the verified email institution to appear in the card text', () => {
+    const result = assessRecognizedStudentCard({
+      displayName: 'Alice Ace',
+      universityEmail: 'alice@purdue.edu',
+      universityEmailVerified: true,
+      recognizedText: 'Other University Student ID Alice Ace'
+    });
+    assert.equal(result.decision, 'REVIEW_REQUIRED');
+  });
   it('accepts a simulated matching extraction only as review evidence and discards raw document data', () => {
     const simulatedStudentIdReader = () => ({
       name: 'Alice M Ace',
