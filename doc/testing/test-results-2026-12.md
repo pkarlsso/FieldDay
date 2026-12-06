@@ -29,22 +29,26 @@ job exports web, iOS, and Android bundles. These results are more reliable than
 a developer's local machine because they run from locked dependencies on a
 fresh runner.
 
-## Local stacked-branch validation
+## Student-verification PR validation — 2026-12-06
 
-On 2026-12-01, the combined university-email and student-only-session branch
-was run locally from its locked dependencies with:
+[PR #479](https://github.com/pkarlsso/FieldDay/pull/479) adds a local U.S.
+`.edu` domain-to-school directory, bundled English OCR data, and the profile
+status UI. On its current head, all required GitHub checks passed, including
+the backend test, unit tests, frontend build, backend validation, 30-user
+simulation, SBOM, and security scans. Locally, `npm run test:unit` passed 54
+tests and `npm run check` passed lint, backend validation, and web/iOS/Android
+exports.
 
-```bash
-npm run check:backend && npm run lint && npm run build
-```
+The evidence is limited to unit tests with synthetic OCR text and simulator
+screenshots of the profile card. No real student ID has been scanned or used to
+verify a person's identity. The OCR text match cannot establish that a card is
+authentic or that someone is currently enrolled. See the [screenshots and
+limitations in PR #479](https://github.com/pkarlsso/FieldDay/pull/479).
 
-Observed result: backend syntax, GraphQL schema, and model loading passed;
-lint completed with three pre-existing `logger.cjs` `require()` warnings and
-no errors; Expo exported web, iOS, and Android bundles successfully. This
-checks [PR #470](https://github.com/pkarlsso/FieldDay/pull/470) together with
-its parent, [PR #479](https://github.com/pkarlsso/FieldDay/pull/479). The email foundation (#469) and profile UI (#474) have landed in `dev`. The student-only session PR still needs full CI against `dev`.
-
-The simulated student-evidence contract in [PR #479](https://github.com/pkarlsso/FieldDay/pull/479) was also run locally from locked dependencies with `npm run test:unit`, `npm run check:backend`, and `npm run lint`. Result: 51 unit tests passed; backend validation passed; lint had no errors and the same three pre-existing `logger.cjs` warnings. Its simulated reader plus mocked verified-university-email state confirms that a mismatch is held for review and raw image/ID values are not returned by the helper. This is **not** a live OCR or student-identity verification result.
+[PR #470](https://github.com/pkarlsso/FieldDay/pull/470) is stacked on #479
+and checks that student-only session access requires both confirmed email and
+the completed ID/name check. Its current checks pass. Review and merge #479
+first, then review #470 against its updated base; #470 has not merged to `dev`.
 
 ## Native launch smoke test
 
@@ -75,7 +79,7 @@ results loaded.
 
 - PR #467's CI is green, but a merged-build/device cooldown observation is
   still required before the manual acceptance row is complete.
-- Student-only sessions (#470) build on student-card verification (#479). Confirm full CI for #470 against `dev` before merging.
+- Student-only sessions (#470) build on student-card verification (#479); merge #479 first, then recheck #470 against the updated parent before merging it to `dev`.
 - Android device smoke tests, deployed-Gorse learned-ranking validation, and
   production-scale load testing are not complete yet.
 - A k6 load test must target a dedicated staging environment with an approved
