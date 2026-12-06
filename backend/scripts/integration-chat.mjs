@@ -184,6 +184,8 @@ try {
   const imageMessage = await graphql(sendMutation, { conversationId, body: '', imageId: uploaded.uploadChatImage.id, clientMessageId: 'image-1' }, tokens.get(String(users[0]._id)));
   if (!imageMessage.sendMessage.image?.startsWith('data:image/jpeg')) throw new Error('sent chat image was not returned');
   await expectError(sendMutation, { conversationId, body: 'Unauthorized', clientMessageId: 'outsider-1' }, tokens.get(String(users[2]._id)), 'cannot access');
+  // TC-NFR2-01: someone outside the session can't read its message history.
+  await expectError(messagesQuery, { conversationId }, tokens.get(String(users[2]._id)), 'cannot access');
 
   await Session.updateOne({ _id: session._id }, { $addToSet: { participants: users[2]._id } });
   const lateJoinerHistory = await graphql(messagesQuery, { conversationId }, tokens.get(String(users[2]._id)));

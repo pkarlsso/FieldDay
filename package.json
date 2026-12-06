@@ -28,15 +28,13 @@
     "test:profile-setup": "node scripts/test-profile-setup.mjs",
     "test:attendance": "node scripts/test-attendance-and-host-changes.mjs",
     "seed:demo": "node scripts/seed-demo.mjs",
-    "export:shaped": "node backend/scripts/export-shaped-data.mjs",
-    "test:shaped-export": "node scripts/test-shaped-export.mjs",
     "postinstall": "patch-package",
     "simulate:local": "node scripts/simulate-local.mjs"
   },
   "devDependencies": {
     "@cyclonedx/cyclonedx-npm": "^6.0.1",
     "@eslint/js": "^9.39.5",
-    "@react-native/eslint-config": "^0.87.1",
+    "@react-native/eslint-config": "^0.88.1",
     "eslint": "^9.39.5",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",

@@ -1,0 +1,169 @@
+FieldDay verification evidence: unit tests
+Run by: Ethan Ottinger (ejotting)
+Date: 2026-12-03 19:23 USEST
+Commit: branch test/565-session-rules-unit-tests after c4a1b21, with the new ratingSequence tests
+Node: v24.14.0 on Windows 11
+Database: none (pure functions)
+Command: npm run test:unit
+----------------------------------------------------------------------
+
+> test:unit
+> node --test "backend/test/unit/*.test.js"
+
+(node:17100) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/noodl/Downloads/ClaudeCoding/FieldDay-unit-tests/frontend/src/authToken.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\noodl\Downloads\ClaudeCoding\FieldDay-unit-tests\frontend\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ token subscribers are notified on sign-in and sign-out and can unsubscribe (1.8201ms)
+✔ HTTP security configuration removes Express fingerprint and sets API-safe headers (2.2932ms)
+▶ decodeImage
+  ✔ accepts JPEG, PNG and WebP images and returns their bytes (1.2975ms)
+  ✔ rejects a file whose bytes do not match the type it claims (0.5347ms)
+  ✔ rejects other image types (0.1678ms)
+  ✔ rejects web addresses, file paths and other non-data values (0.1648ms)
+  ✔ rejects a file too small to hold an image header (0.1344ms)
+  ✔ accepts a photo at the size limit and rejects one byte over (1.1818ms)
+✔ decodeImage (4.3501ms)
+▶ toDataUri
+  ✔ turns a stored photo back into the data URI it was decoded from (0.1513ms)
+✔ toDataUri (0.259ms)
+▶ validatePasswordStrength
+  ✔ accepts a password that meets every rule (0.9963ms)
+  ✔ accepts exactly 8 characters (0.243ms)
+  ✔ rejects a password shorter than 8 characters (0.1649ms)
+  ✔ rejects a password missing any one character class (0.1814ms)
+  ✔ counts spaces and unicode symbols as special characters (0.2235ms)
+  ✔ rejects anything that is not a string (0.2165ms)
+✔ validatePasswordStrength (4.1628ms)
+▶ hashPassword and verifyPassword
+  ✔ stores an Argon2id hash, never the plain password (85.541ms)
+  ✔ salts every hash, so the same password hashes differently (80.6249ms)
+  ✔ verifies the right password and rejects others (218.5345ms)
+✔ hashPassword and verifyPassword (385.3539ms)
+▶ TC-FR4-02: ratings 5, 4, 4 and 3
+  ✔ average 4.0 (2.1022ms)
+  ✔ give the same result in any order (0.2361ms)
+✔ TC-FR4-02: ratings 5, 4, 4 and 3 (4.3201ms)
+▶ TC-FR4-03: adding a rating of 2
+  ✔ makes the average 3.6 and keeps the earlier ratings (1.0919ms)
+  ✔ counts each rating separately, even repeated values (0.2105ms)
+✔ TC-FR4-03: adding a rating of 2 (1.5304ms)
+▶ the weighting behind these sequences
+  ✔ is a plain average when every rating is from the last 30 days (0.3418ms)
+  ✔ gives an old rating less weight than a recent one (0.2846ms)
+✔ the weighting behind these sequences (0.859ms)
+✔ cancelled sessions are hidden from Gorse (2.9044ms)
+✔ leaving removes only that user and session join signal (1.9888ms)
+✔ profile fallback favors a preferred sport and matching skill (0.6689ms)
+✔ recommendation candidates enforce visibility and exclude joined sessions (1.851ms)
+✔ Gorse records use pseudonymous IDs and omit account and location data (0.5555ms)
+✔ new users use the profile fallback until they have a join signal (0.8005ms)
+✔ Gorse selections outside the fallback top results retain their explanations (0.4372ms)
+✔ SES email uses the configured sender and intended recipient (1.2788ms)
+✔ SES delivery errors are surfaced to the caller (0.4053ms)
+▶ visibilityOf
+  ✔ treats sessions stored before visibility existed as public (1.255ms)
+✔ visibilityOf (1.8776ms)
+▶ canViewSession
+  ✔ shows public sessions to everyone, signed in or not (0.2218ms)
+  ✔ shows friends-only sessions to the host’s friends but not strangers (0.2379ms)
+  ✔ shows invite-only sessions to invitees but not the host’s other friends (0.1523ms)
+  ✔ always shows a session to its host and the people already in it (0.1277ms)
+  ✔ matches people whether lists hold ObjectIds, strings or populated users (0.1429ms)
+  ✔ gives and takes away access as friendships change (0.1359ms)
+✔ canViewSession (1.2982ms)
+▶ visibleSessionsFilter
+  ✔ only matches public sessions for someone not signed in (0.5712ms)
+  ✔ adds the same rules canViewSession uses for a signed-in user (0.1399ms)
+  ✔ copes with a user who has no friends list (0.153ms)
+✔ visibleSessionsFilter (1.0521ms)
+▶ noShowTally
+  ✔ counts only other players' answers (1.7183ms)
+✔ noShowTally (4.0821ms)
+▶ isNoShow
+  ✔ needs more than half of the other answers (0.4568ms)
+  ✔ accepts a single report when it is the only answer (0.1929ms)
+  ✔ is false when nobody answered (0.1452ms)
+  ✔ is never true for a session that did not go ahead (#360) (0.1481ms)
+✔ isNoShow (1.2408ms)
+▶ noShowDeadline and noShowsFinalAt
+  ✔ closes the no-show question 48 hours after the end (0.2826ms)
+  ✔ has no final attendance for sessions that never needed it (0.2139ms)
+✔ noShowDeadline and noShowsFinalAt (0.7207ms)
+▶ ratingEligibility
+  ✔ lets a player rate once they have answered the no-show question (0.4237ms)
+  ✔ asks who did not show up before rating, instead of a check-in (#358) (0.3228ms)
+  ✔ closes rating for players who missed the no-show question (0.7887ms)
+  ✔ stops players reported as no-shows from rating (0.1949ms)
+  ✔ gives a clear reason for every other case (0.2702ms)
+  ✔ keeps the old rule for sessions completed before no-show reports existed (1.0337ms)
+✔ ratingEligibility (3.326ms)
+▶ validateRatingSubmission
+  ✔ accepts whole-number ratings of other players (0.5296ms)
+  ✔ rejects ratings outside 1-5 or not whole numbers (0.6834ms)
+  ✔ rejects rating yourself, outsiders, reported no-shows and duplicates (0.4254ms)
+  ✔ rejects the whole submission when the rater is not eligible (0.1617ms)
+✔ validateRatingSubmission (1.9864ms)
+▶ session timing constants
+  ✔ locks changes and checks the roster 5 minutes before the start (0.6781ms)
+✔ session timing constants (1.6551ms)
+▶ sessionEnd and hasEnded
+  ✔ uses the stored end time (0.8935ms)
+  ✔ assumes the default length for older sessions with no end time (0.179ms)
+  ✔ treats a stored completed status as ended even before the end time (0.1637ms)
+✔ sessionEnd and hasEnded (1.4991ms)
+▶ changesFreezeAt and rosterCheckAt (#361, #376)
+  ✔ are both 5 minutes before the start (0.259ms)
+✔ changesFreezeAt and rosterCheckAt (#361, #376) (0.394ms)
+▶ joinClosesAt (#376)
+  ✔ lets a regular session with 2+ players take players until it starts (0.3219ms)
+  ✔ closes a regular session that only has the host at the roster check (0.1999ms)
+  ✔ closes a full-only session at the roster check however many have joined (0.242ms)
+  ✔ copes with a session that has no participants array (0.3026ms)
+✔ joinClosesAt (#376) (1.3901ms)
+▶ invalidReason (#360, #375)
+  ✔ does not decide anything before the roster check (1.4212ms)
+  ✔ calls off a session that only has the host from the roster check on (0.2962ms)
+  ✔ calls off a full-only session that did not fill up (0.1705ms)
+  ✔ lets a full-only session that filled up go ahead (0.1363ms)
+  ✔ lets a regular session with 2 players go ahead (0.1223ms)
+  ✔ leaves cancelled and legacy completed sessions alone (0.1769ms)
+✔ invalidReason (#360, #375) (2.6498ms)
+▶ sessionStatus
+  ✔ moves a valid session from upcoming to in progress to completed (0.2656ms)
+  ✔ shows a session that did not go ahead as invalid, then cancelled once it would have ended (0.1409ms)
+  ✔ keeps a session the host cancelled as cancelled (0.1047ms)
+✔ sessionStatus (0.6588ms)
+▶ isOpen
+  ✔ is true only for upcoming sessions that have not started (0.1588ms)
+✔ isOpen (0.2493ms)
+▶ MongoDB filters for joining and leaving
+  ✔ joinOpenFilter matches the joinClosesAt rule (0.496ms)
+  ✔ leavableSessionFilter stops leaving 5 minutes before the start (#361) (0.1761ms)
+✔ MongoDB filters for joining and leaving (0.7918ms)
+▶ social rating policy
+  ✔ blends fresh, recent, and all-time averages at 50/30/20 (0.5852ms)
+  ✔ uses the all-time average when a time window has no ratings (0.1052ms)
+  ✔ keeps users in the new-player tier until ten ratings exist (0.2948ms)
+✔ social rating policy (1.6674ms)
+▶ generateCode
+  ✔ always returns six digits as a string (3.5439ms)
+  ✔ keeps leading zeros on small numbers (1.4336ms)
+  ✔ uses the full 000000-999999 range from a secure source (1.4586ms)
+✔ generateCode (7.8758ms)
+▶ hashCode
+  ✔ is a SHA-256 hex digest that does not contain the code (0.9333ms)
+  ✔ gives the same hash for the same code, so a submitted code can be checked (0.2155ms)
+  ✔ gives different hashes for different codes (0.2735ms)
+✔ hashCode (1.711ms)
+▶ 2FA limits
+  ✔ expires a code after 10 minutes and allows 5 attempts (0.1669ms)
+✔ 2FA limits (0.3486ms)
+ℹ tests 91
+ℹ suites 27
+ℹ pass 91
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 813.2505

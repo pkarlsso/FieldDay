@@ -26,11 +26,12 @@ const tag = `accounts-${Date.now()}`;
 const emailFor = (name) => `${tag}-${name}@example.test`;
 const PASSWORD = 'Sup3r-secret!';
 const createdEmails = [];
-const codes = { twoFactor: {}, reset: {} };
+const codes = { twoFactor: {}, reset: {}, university: {} };
 
 // The real senders would email a code; capture it instead.
 mailer.sendTwoFactorEmail = async (email, code) => { codes.twoFactor[email] = code; };
 mailer.sendPasswordResetEmail = async (email, code) => { codes.reset[email] = code; };
+mailer.sendUniversityVerificationEmail = async (email, code) => { codes.university[email] = code; };
 
 // The shared logger records uncaught errors and keeps the process alive, which
 // would let a failed assertion end the run with exit code 0. A test should stop
@@ -113,6 +114,30 @@ try {
   assert.equal(String(viaHeader._id), alice.userId);
   assert.equal(await authenticateRequest({ headers: { authorization: 'Bearer nope' } }), null);
   assert.equal(await authenticateRequest({ headers: {} }), null);
+
+  // ---- university-email verification ------------------------------------
+  const requestUniversity = 'mutation($e:String!){requestUniversityEmailVerification(email:$e){success message}}';
+  const verifyUniversity = 'mutation($c:String!){verifyUniversityEmail(code:$c){success message}}';
+  const currentAlice = () => User.findById(alice.userId);
+  const invalidUniversity = await ok(requestUniversity, { e: 'alice@example.com' }, await currentAlice());
+  assert.equal(invalidUniversity.requestUniversityEmailVerification.success, false, 'non-.edu addresses are rejected');
+  const universityEmail = `${tag}-alice@purdue.edu`;
+  const requestedUniversity = await ok(requestUniversity, { e: universityEmail }, await currentAlice());
+  assert.equal(requestedUniversity.requestUniversityEmailVerification.success, true);
+  assert.match(codes.university[universityEmail], /^\d{6}$/, 'the server issues a one-time code through the mailer');
+  const wrongUniversity = await ok(verifyUniversity, { c: '000000' }, await currentAlice());
+  assert.equal(wrongUniversity.verifyUniversityEmail.success, false, 'a wrong code cannot verify a user');
+  const verifiedUniversity = await ok(verifyUniversity, { c: codes.university[universityEmail] }, await currentAlice());
+  assert.equal(verifiedUniversity.verifyUniversityEmail.success, true);
+  const universityUser = await currentAlice();
+  assert.equal(universityUser.universityEmailVerified, true);
+  assert.equal(universityUser.universityEmail, universityEmail);
+  assert.equal(universityUser.universityCodeHash, null, 'successful verification consumes the challenge');
+  const expirationEmail = `${tag}-expiry@purdue.edu`;
+  await ok(requestUniversity, { e: expirationEmail }, await currentAlice());
+  await User.updateOne({ _id: alice.userId }, { $set: { universityCodeExpires: new Date(Date.now() - 1000) } });
+  const expiredUniversity = await ok(verifyUniversity, { c: codes.university[expirationEmail] }, await currentAlice());
+  assert.equal(expiredUniversity.verifyUniversityEmail.success, false, 'expired codes cannot verify a user');
 
   await AuthSession.updateOne({ _id: stored._id }, { expiresAt: new Date(Date.now() - 1000) });
   restored = await ok(restore, { t: alice.token });
@@ -329,11 +354,24 @@ try {
   assert.deepEqual((await User.findById(guest._id)).friends.map(String), [ids.host], 'accepted friendship is mutual');
   assert.deepEqual((await User.findById(host._id)).friends.map(String), [ids.guest]);
 
+  // TC-FR11-01: the recipient can see the request in their in-app
+  // notifications within 5 seconds of it being sent.
+  const sentAt = performance.now();
   const declined = (await ok(
     `mutation($id:ID!){sendFriendRequest(recipientId:$id){${requestFields}}}`,
     { id: ids.outsider },
     host
   )).sendFriendRequest;
+  let inbox = [];
+  while (performance.now() - sentAt < 5000) {
+    inbox = (await ok('query{getNotifications{type title}}', {}, outsider)).getNotifications;
+    if (inbox.some((n) => n.type === 'friend_request')) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const notifiedMs = performance.now() - sentAt;
+  assert.ok(inbox.some((n) => n.type === 'friend_request' && n.title === 'New friend request'), 'the request shows in the recipient\'s notifications');
+  assert.ok(notifiedMs < 5000, `friend request notification took ${Math.round(notifiedMs)} ms; the limit is 5000 ms`);
+  logger.info(`Friend request notification visible to the recipient in ${Math.round(notifiedMs)} ms (limit 5000 ms)`);
   const decline = await ok(
     `mutation($id:ID!){declineFriendRequest(requestId:$id){${requestFields}}}`,
     { id: declined.id },

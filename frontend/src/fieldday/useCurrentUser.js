@@ -7,6 +7,7 @@ const QUERY = `
   query CurrentUser {
     me {
       id name bio hometown profilePicture socialRating totalRatings cooldownUntil
+      universityEmail universityEmailVerified universityEmailVerifiedAt
       profileComplete profileSetupMissing
       sportSkills { sport skillLevel }
       availability { day periods }

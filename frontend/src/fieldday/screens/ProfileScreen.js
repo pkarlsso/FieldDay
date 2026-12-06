@@ -1,18 +1,73 @@
-import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Avatar, Card, HeaderActionRow, IconButton, NotificationButton, PrimaryButton, ScreenHeader, SportIcon, Stat } from '../components/ui';
 import { colors } from '../theme';
-import { useCurrentUser } from '../useCurrentUser';
+import { useCurrentUserWithReload } from '../useCurrentUser';
+import { graphql } from '../../api';
 import { describeSteps, formatAvailability } from '../profileSetup';
 import { endSession } from '../../session';
 
 export default function ProfileScreen({ navigation }) {
-  const user = useCurrentUser();
+  const [user, reloadUser] = useCurrentUserWithReload();
+  const [universityEmail, setUniversityEmail] = useState('');
+  const [universityCode, setUniversityCode] = useState('');
+  const [universityCodeSent, setUniversityCodeSent] = useState(false);
+  const [universityBusy, setUniversityBusy] = useState(false);
 
   const handleLogout = async () => {
     await endSession();
     // Reset the parent stack so the back button can't return to a signed-in screen.
     navigation.getParent()?.reset({ index: 0, routes: [{ name: 'Login' }] });
+  };
+
+  const requestUniversityCode = async () => {
+    const email = universityEmail.trim();
+    if (!email) {
+      Alert.alert('Enter your university email', 'Use the .edu email address issued by your school.');
+      return;
+    }
+    setUniversityBusy(true);
+    try {
+      const data = await graphql(`
+        mutation RequestUniversityEmailVerification($email: String!) {
+          requestUniversityEmailVerification(email: $email) { success message }
+        }
+      `, { email });
+      const result = data.requestUniversityEmailVerification;
+      if (!result.success) throw new Error(result.message);
+      setUniversityCodeSent(true);
+      Alert.alert('Check your university inbox', result.message);
+    } catch (error) {
+      Alert.alert('Could not send a code', error.message);
+    } finally {
+      setUniversityBusy(false);
+    }
+  };
+
+  const verifyUniversityCode = async () => {
+    if (!universityCode.trim()) {
+      Alert.alert('Enter the code', 'Use the verification code we sent to your university email.');
+      return;
+    }
+    setUniversityBusy(true);
+    try {
+      const data = await graphql(`
+        mutation VerifyUniversityEmail($code: String!) {
+          verifyUniversityEmail(code: $code) { success message }
+        }
+      `, { code: universityCode.trim() });
+      const result = data.verifyUniversityEmail;
+      if (!result.success) throw new Error(result.message);
+      setUniversityCode('');
+      setUniversityCodeSent(false);
+      reloadUser();
+      Alert.alert('University email verified', result.message);
+    } catch (error) {
+      Alert.alert('Could not verify code', error.message);
+    } finally {
+      setUniversityBusy(false);
+    }
   };
 
   const header = (
@@ -83,6 +138,58 @@ export default function ProfileScreen({ navigation }) {
           <View style={{ alignSelf: 'stretch', marginTop: 18 }}>
             <PrimaryButton label="Edit Profile" icon="create-outline" variant="secondary" onPress={() => navigation.navigate('EditProfile')} />
           </View>
+        </Card>
+
+        <Card style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name={user.universityEmailVerified ? 'school' : 'school-outline'} size={22} color={colors.purple} />
+            <Text style={{ color: colors.ink, fontSize: 20, fontWeight: '900' }}>University email</Text>
+          </View>
+          {user.universityEmailVerified ? (
+            <Text style={{ color: colors.text, lineHeight: 20 }}>
+              Verified for {user.universityEmail}. This confirms you control this university email address.
+            </Text>
+          ) : (
+            <>
+              <Text style={{ color: colors.muted, lineHeight: 20 }}>
+                Verify a .edu inbox to unlock university-only sessions when they are available. This checks email ownership, not enrollment status.
+              </Text>
+              <TextInput
+                value={universityEmail}
+                onChangeText={setUniversityEmail}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                placeholder="you@school.edu"
+                placeholderTextColor={colors.muted}
+                editable={!universityBusy}
+                accessibilityLabel="University email address"
+                style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 12, color: colors.ink, backgroundColor: colors.page }}
+              />
+              <PrimaryButton
+                label={universityCodeSent ? 'Send a new code' : 'Send verification code'}
+                icon="mail-outline"
+                disabled={universityBusy}
+                onPress={requestUniversityCode}
+              />
+              {universityCodeSent ? (
+                <>
+                  <TextInput
+                    value={universityCode}
+                    onChangeText={setUniversityCode}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    placeholder="6-digit code"
+                    placeholderTextColor={colors.muted}
+                    editable={!universityBusy}
+                    accessibilityLabel="University email verification code"
+                    style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 12, color: colors.ink, backgroundColor: colors.page }}
+                  />
+                  <PrimaryButton label="Verify code" icon="checkmark-circle-outline" variant="secondary" disabled={universityBusy} onPress={verifyUniversityCode} />
+                </>
+              ) : null}
+            </>
+          )}
         </Card>
 
         <Card>
