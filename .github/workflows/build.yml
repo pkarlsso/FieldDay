@@ -69,6 +69,7 @@ jobs:
           backend_pid=$!
           trap 'kill "$backend_pid" 2>/dev/null || true' EXIT
           curl --fail --retry 20 --retry-all-errors --retry-delay 2 http://localhost:4000/health
+          node backend/scripts/integration-http-security.mjs
           npm run test:integration
           npm run test:chat
       # These scripts set a non-zero exit code when an assertion fails, so a
