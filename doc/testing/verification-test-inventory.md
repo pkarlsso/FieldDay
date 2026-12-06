@@ -1,6 +1,6 @@
 # FieldDay Verification Test Inventory
 
-Last updated: 2026-10-31
+Last updated: 2026-12-05
 
 This is the repository copy of the team RVTM for the whole FieldDay repository. A status of **Partial** means the listed test has not completed every acceptance criterion; it does not mean its feature is absent. A requirement can be marked not run when its feature or test environment is not ready. Code described as implemented in an open PR becomes part of the release once that PR is merged through `dev` to `main`.
 
@@ -81,6 +81,8 @@ The RVTM uses `TC-FR2-03` twice for different tests. This table names them `TC-F
 - [Unit test log, 2026-10-31](evidence/2026-10-31-unit-tests.txt): 33 unit tests for the password, 2FA, profile photo and session visibility helpers, all passing.
 - [Integration test log, 2026-10-31](evidence/2026-10-31-integration-tests.txt): all twelve integration tests (authorization, profile setup, session membership, session visibility, session lifecycle, sport preferences, realtime, cooldown, attendance, accounts, session HTTP and chat), passing against a throwaway MongoDB.
 - Manual test reports:
+  - [Android development build smoke test](manual-android-development-build-2026-12-05.md)
+  - [Android authentication and session regression, partial](manual-android-auth-sessions-2026-12-05.md)
   - [Sign-up, log-in and 2FA](manual-auth-signup-2fa-2026-09-13.md)
   - [Password reset, staying signed in, Google sign-in and profile editing](manual-account-recovery-profile-2026-09-20.md)
   - [Profile photo and the unsaved-changes prompt](manual-profile-photo-unsaved-changes-2026-09-26.md)
