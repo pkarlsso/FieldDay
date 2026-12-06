@@ -18,7 +18,7 @@ import { createNotification, getPreferences } from '../utils/notifications.js';
 import { createMediaLoader, decodeStudentIdImage, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
 import { assessRecognizedStudentCard } from '../services/studentEvidence.js';
 import { readStudentIdText } from '../services/studentIdOcr.js';
-import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
+import { VISIBILITIES, canViewSession, isVerifiedStudent, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
   bestEffort as bestEffortGorse,
@@ -830,8 +830,8 @@ function formatSessionInput(input) {
 
   const visibility = input.visibility || 'PUBLIC';
   if (!VISIBILITIES.includes(visibility)) throw new Error('Choose who can see this session');
-  if (visibility === 'STUDENT_ONLY' && input.hostUniversityEmailVerified !== true) {
-    throw new Error('Verify a university email before creating a student-only session');
+  if (visibility === 'STUDENT_ONLY' && input.hostStudentVerified !== true) {
+    throw new Error('Confirm your student status before creating a student-only session');
   }
   if (input.inviteeIds?.length && visibility !== 'INVITE_ONLY') {
     throw new Error('Invites are only used for invite-only sessions');
@@ -1273,7 +1273,7 @@ const resolvers = {
 
     recommendedSessions: async (_, options, context) => {
       const authenticatedUser = requireUser(context);
-      const user = await User.findById(authenticatedUser._id).select('sports sportSkills skillLevel friends');
+      const user = await User.findById(authenticatedUser._id).select('sports sportSkills skillLevel friends universityEmailVerified studentVerificationStatus');
       if (!user) throw new GraphQLError('You must be signed in to do that.', { extensions: { code: 'UNAUTHENTICATED' } });
       const { origin, maxDistanceMiles, limit } = validateRecommendationOptions(options);
       const candidates = await Session.find(recommendationQuery(user, origin, maxDistanceMiles))
@@ -1427,7 +1427,7 @@ const resolvers = {
     createSession: async (_, { input }, context) => {
       const host = requireUser(context);
       assertNotInCooldown(host);
-      const fields = formatSessionInput({ ...input, hostUniversityEmailVerified: host.universityEmailVerified });
+      const fields = formatSessionInput({ ...input, hostStudentVerified: isVerifiedStudent(host) });
       const invitees = await cleanInvitees(input.inviteeIds, host);
       const session = await Session.create({
         ...fields,
