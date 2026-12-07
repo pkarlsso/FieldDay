@@ -33,7 +33,7 @@
     "simulate:local": "node scripts/simulate-local.mjs"
   },
   "devDependencies": {
-    "@cyclonedx/cyclonedx-npm": "^6.0.1",
+    "@cyclonedx/cyclonedx-npm": "^7.0.1",
     "@eslint/js": "^9.39.5",
     "@react-native/eslint-config": "^0.88.1",
     "eslint": "^9.39.5",
