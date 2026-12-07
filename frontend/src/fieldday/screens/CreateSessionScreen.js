@@ -379,7 +379,7 @@ export default function CreateSessionScreen({ navigation, route }) {
               <FieldError message={errors.skillLevel} />
               <Text style={styles.label}>Who can find and join</Text>
               <View style={styles.pillRow}>
-                {VISIBILITY_OPTIONS.map((option) => (
+                {VISIBILITY_OPTIONS.filter((option) => option.value !== 'STUDENT_ONLY' || user?.studentVerified).map((option) => (
                   <Pill key={option.value} label={option.label} active={visibility === option.value} onPress={() => setVisibility(option.value)} />
                 ))}
               </View>
