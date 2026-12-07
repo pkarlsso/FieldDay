@@ -15,7 +15,7 @@
 // Friendships are always stored on both users, so the viewer's own friends
 // list says whether they are friends with the host.
 
-const VISIBILITIES = ['PUBLIC', 'FRIENDS', 'INVITE_ONLY'];
+const VISIBILITIES = ['PUBLIC', 'FRIENDS', 'INVITE_ONLY', 'STUDENT_ONLY'];
 
 function idOf(value) {
   return String(value?._id ?? value);
@@ -29,12 +29,17 @@ function visibilityOf(session) {
   return session.visibility || 'PUBLIC';
 }
 
+function isVerifiedStudent(user) {
+  return user?.universityEmailVerified === true && user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED';
+}
+
 function canViewSession(session, user) {
   const visibility = visibilityOf(session);
   if (visibility === 'PUBLIC') return true;
   if (!user) return false;
   if (idOf(session.host) === String(user._id) || includesId(session.participants, user._id)) return true;
   if (visibility === 'FRIENDS') return includesId(user.friends, session.host);
+  if (visibility === 'STUDENT_ONLY') return isVerifiedStudent(user);
   return includesId(session.invitees, user._id);
 }
 
@@ -47,10 +52,11 @@ function visibleSessionsFilter(user) {
       { host: user._id },
       { participants: user._id },
       { visibility: 'FRIENDS', host: { $in: user.friends || [] } },
+      ...(isVerifiedStudent(user) ? [{ visibility: 'STUDENT_ONLY' }] : []),
       { visibility: 'INVITE_ONLY', invitees: user._id }
     );
   }
   return { $or: clauses };
 }
 
-export { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf };
+export { VISIBILITIES, canViewSession, isVerifiedStudent, visibleSessionsFilter, visibilityOf };

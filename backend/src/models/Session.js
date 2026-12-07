@@ -40,7 +40,7 @@ const sessionSchema = new mongoose.Schema({
   host: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   // Who can find and join the session. Sessions stored before this field
   // existed have none and are treated as PUBLIC.
-  visibility: { type: String, enum: ['PUBLIC', 'FRIENDS', 'INVITE_ONLY'], default: 'PUBLIC' },
+  visibility: { type: String, enum: ['PUBLIC', 'FRIENDS', 'INVITE_ONLY', 'STUDENT_ONLY'], default: 'PUBLIC' },
   // People the host invited. Only used by INVITE_ONLY sessions.
   invitees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   // Stored status is not updated when a session ends; the resolvers derive
