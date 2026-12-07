@@ -240,9 +240,17 @@ const typeDefs = `#graphql
     latitude: Float!
   }
 
+  input ViewportBoundsInput {
+    north: Float!
+    south: Float!
+    east: Float!
+    west: Float!
+  }
+
   input SessionDiscoveryFilterInput {
     origin: LocationPointInput
     maxDistanceMiles: Float
+    viewportBounds: ViewportBoundsInput
     sports: [String!]
     minSkillLevel: Float
     maxSkillLevel: Float
