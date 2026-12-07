@@ -7,11 +7,6 @@ import FriendRequest from '../models/FriendRequest.js';
 import Conversation from '../models/Conversation.js';
 import Message from '../models/Message.js';
 import chatEvents from '../utils/chatEvents.js';
-let participationLimits;
-async function getParticipationLimits() {
-  participationLimits ||= await import('../utils/participationLimits.mjs');
-  return participationLimits;
-}
 import Media from '../models/Media.js';
 import Notification from '../models/Notification.js';
 import DeviceToken from '../models/DeviceToken.js';
@@ -20,8 +15,11 @@ import { validatePasswordStrength, PASSWORD_REQUIREMENTS, hashPassword, verifyPa
 import { generateCode, hashCode, CODE_TTL_MS, MAX_ATTEMPTS } from '../utils/twoFactor.js';
 import { RESET_CODE_TTL_MS } from '../utils/passwordReset.js';
 import { createNotification, getPreferences } from '../utils/notifications.js';
-import { createMediaLoader, storeProfilePhoto, toDataUri } from '../utils/media.js';
-import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
+import { createMediaLoader, decodeStudentIdImage, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
+import { assessRecognizedStudentCard } from '../services/studentEvidence.js';
+import { readStudentIdText } from '../services/studentIdOcr.js';
+import { VISIBILITIES, canViewSession, isVerifiedStudent, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
+import { collectDiscoveryResults } from '../utils/collectDiscoveryResults.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
   bestEffort as bestEffortGorse,
@@ -32,6 +30,7 @@ import {
   recordJoin as recordGorseJoin,
   removeJoin as removeGorseJoin,
   recordRecommendationReads,
+  recordSessionOpen as recordGorseSessionOpen,
   syncItems as syncGorseItems,
   syncRecommendationsForUser,
   syncUser as syncGorseUser,
@@ -41,41 +40,67 @@ import mailer from '../utils/mailer.js';
 import googleAuth from '../utils/googleAuth.js';
 import logger from '../utils/logger.js';
 import { publishSessionUpdate } from '../realtime.js';
+import { calculateSocialRating, ratingCount } from '../utils/socialRating.mjs';
+import {
+  HOUR_MS,
+  DEFAULT_SESSION_LENGTH_MS,
+  NO_SHOW_WINDOW_MS,
+  JOIN_CUTOFF_MS,
+  idOf,
+  sameId,
+  isParticipant,
+  sessionEnd,
+  hasEnded,
+  isCancelled,
+  changesFreezeAt,
+  joinClosesAt,
+  invalidReason,
+  isInvalid,
+  validSessionsFilter,
+  sessionStatus,
+  isLegacyCompleted,
+  noShowDeadline,
+  noShowReportBy,
+  noShowTally,
+  isNoShow,
+  noShowsFinalAt,
+  ratingEligibility,
+  validateRatingSubmission,
+  joinOpenFilter,
+  joinableSessionFilter,
+  leavableSessionFilter,
+  isOpen,
+  endedSessionsFilter,
+} from '../utils/sessionRules.js';
 
 const PROFILE_LIMITS = { name: 50, bio: 300, hometown: 80, sport: 30, sportCount: 10, pictureChars: 200000 };
+const DISPLAY_NAME_CHANGE_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const MESSAGE_MAX_LENGTH = 2000;
 const MESSAGE_PAGE_SIZE = 50;
+const SESSION_CHAT_GRACE_MS = 48 * 60 * 60 * 1000;
 const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_PERIODS = ['MORNING', 'AFTERNOON', 'EVENING'];
 const MAX_INVITEES = 49;
 const DEFAULT_DISCOVERY_RADIUS_MILES = 25;
 const MILES_TO_METERS = 1609.344;
-const SESSION_LIMITS = { sport: 30, location: 120, minParticipants: 2, maxParticipants: 50 };
+const SESSION_LIMITS = { sport: 30, location: 255, venueDetail: 160, minParticipants: 2, maxParticipants: 50 };
+// A radius is intentionally bounded even when someone elects to search far
+// from home. 12,500 miles covers the whole globe without accepting malformed
+// or accidentally unbounded geo queries.
+const MAX_DISCOVERY_RADIUS_MILES = 12500;
+const MAX_DISCOVERY_RESULTS = 500;
 // Maps the host's 1-3 skill level onto the 1-5 scale that discovery filters
 // use, matching Explore's Beginner / Intermediate / Advanced options.
 const SKILL_LEVEL_RANGES = { 1: { min: 1, max: 2 }, 2: { min: 2, max: 4 }, 3: { min: 4, max: 5 } };
-const HOUR_MS = 60 * 60 * 1000;
-const DEFAULT_SESSION_LENGTH_MS = 2 * HOUR_MS;
 const MAX_SESSION_LENGTH_MS = 24 * HOUR_MS;
-// How long after a session ends players can answer "who didn't show up?".
-const NO_SHOW_WINDOW_MS = 48 * HOUR_MS;
-// Sessions are frozen this long before they start (#361): the host can't edit
-// or cancel them and players can't leave, so plans don't change at the last
-// second. Kept short so spontaneous sessions (started on the spot) still work.
-const CHANGE_FREEZE_MS = 5 * 60 * 1000;
-// The roster check happens this long before the start (#376). A full-only
-// session stops taking players then. A regular session with only the host is
-// called off then; one with 2+ players keeps taking players until it starts.
-const JOIN_CUTOFF_MS = 5 * 60 * 1000;
-// One person is not a group (#360): a session needs at least this many players
-// to go ahead.
-const MIN_PLAYERS = 2;
 // The rating a confirmed no-show is given automatically (feeds FR-8).
 const NO_SHOW_RATING = 1;
 const COMPLETED_SESSIONS_LIMIT = 20;
-// FR-8: when a new rating pulls someone's social rating below 2, they can't
-// create or join sessions for 2 days.
-const SOCIAL_RATING_COOLDOWN = { threshold: 2, durationMs: 48 * HOUR_MS };
+// A restriction is a safety backstop, not a punishment for a new player. It
+// needs six distinct completed-session outcomes, all averaging 1.0, and lasts
+// only one day. The event history in Rating is the source of truth.
+const SOCIAL_RATING_COOLDOWN = { qualifyingSessions: 6, threshold: 1, durationMs: 24 * HOUR_MS };
+const STUDENT_EVIDENCE_RETRY_MS = 5 * 60 * 1000;
 
 function normalizeEmail(email) {
   return email.trim().toLowerCase();
@@ -88,6 +113,29 @@ async function issueTwoFactorCode(user) {
   user.twoFactorAttempts = 0;
   await user.save();
   await mailer.sendTwoFactorEmail(user.email, code);
+}
+
+function isUniversityEmail(email) {
+  return typeof email === 'string' && /^[^@\s]+@[^@\s]+\.edu$/i.test(email.trim());
+}
+
+function resetStudentVerification(user) {
+  user.studentVerificationStatus = 'UNVERIFIED';
+  user.studentVerificationMethod = null;
+  user.studentVerificationVerifiedAt = null;
+}
+
+async function issueUniversityCode(user, email) {
+  resetStudentVerification(user);
+  const code = generateCode();
+  user.universityEmail = normalizeEmail(email);
+  user.universityEmailVerified = false;
+  user.universityEmailVerifiedAt = null;
+  user.universityCodeHash = hashCode(code);
+  user.universityCodeExpires = new Date(Date.now() + CODE_TTL_MS);
+  user.universityCodeAttempts = 0;
+  await user.save();
+  await mailer.sendUniversityVerificationEmail(user.universityEmail, code);
 }
 
 // The signed-in user, taken from the request's bearer token. Every operation
@@ -111,14 +159,14 @@ function assertNotInCooldown(user) {
   const until = activeCooldownUntil(user);
   if (until) {
     throw new GraphQLError(
-      `Your social rating dropped below ${SOCIAL_RATING_COOLDOWN.threshold}, so you can't create or join sessions until ${until.toISOString()}.`,
+      `Your last ${SOCIAL_RATING_COOLDOWN.qualifyingSessions} completed sessions were rated 1.0, so you can't create or join sessions until ${until.toISOString()}.`,
       { extensions: { code: 'ACCOUNT_COOLDOWN', cooldownUntil: until.toISOString() } }
     );
   }
 }
 
 // profilePhoto is needed to resolve uploaded photos; sportSkills for `sports`.
-const PUBLIC_USER_FIELDS = 'name bio hometown profilePicture profilePhoto sports sportSkills skillLevel socialRating totalRatings';
+const PUBLIC_USER_FIELDS = 'name bio hometown profilePicture profilePhoto sports sportSkills skillLevel socialRating totalRatings studentVerificationStatus';
 
 function publicUserQuery(id) {
   return User.findById(id).select(PUBLIC_USER_FIELDS);
@@ -141,6 +189,21 @@ async function notifyFriendActivity(recipient, title, body) {
     });
   } catch (err) {
     logger.error(err, { context: 'Friend request notification failed', recipientId: String(recipient) });
+  }
+}
+
+async function notifyRatingActivity(recipient, type, title, body, params = {}) {
+  try {
+    await createNotification({
+      recipient,
+      type,
+      category: 'ratings',
+      title,
+      body,
+      target: { version: 1, screen: 'Notifications', params }
+    });
+  } catch (err) {
+    logger.error(err, { context: 'Rating notification failed', recipientId: String(recipient), type });
   }
 }
 
@@ -191,16 +254,17 @@ async function getAuthorizedConversation(conversationId, user, { allowFormerSess
     if (!isCurrentParticipant && !(allowFormerSession && wasParticipant)) {
       throw new Error('You cannot access this conversation');
     }
-    return { conversation, session, canSend: isCurrentParticipant };
+    const sendUntil = new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS);
+    return { conversation, session, canSend: isCurrentParticipant && new Date() <= sendUntil, sendUntil };
   }
   if (!hasParticipant(conversation, user._id)) throw new Error('You cannot access this conversation');
   return { conversation, canSend: true };
 }
 
-function cleanMessageBody(body) {
+function cleanMessageBody(body, { required = true } = {}) {
   if (typeof body !== 'string') throw new Error('Message must be text');
   const cleaned = body.trim();
-  if (!cleaned) throw new Error('Message cannot be empty');
+  if (required && !cleaned) throw new Error('Message cannot be empty');
   if (cleaned.length > MESSAGE_MAX_LENGTH) throw new Error(`Message must be ${MESSAGE_MAX_LENGTH} characters or fewer`);
   return cleaned;
 }
@@ -209,14 +273,19 @@ function cleanMessageBody(body) {
 // must already match the Message type's shape.
 function serializeMessage(message, userId) {
   const { sender } = message;
+  const image = message.image?.data && message.image?.purpose === 'chat-image'
+    ? toDataUri(message.image)
+    : (message.image ? String(message.image) : null);
   return {
     ...message.toObject(),
     id: String(message._id),
     conversationId: String(message.conversation),
     sender: { id: String(sender._id || sender), name: sender.name, profilePicture: sender.profilePicture },
+    image,
     createdAt: new Date(message.createdAt).toISOString(),
     mine: sameId(message.sender._id || message.sender, userId),
-    read: message.readBy.some((id) => sameId(id, userId))
+    read: message.readBy.some((id) => sameId(id, userId)),
+    highlighted: (message.highlightedBy || []).some((id) => sameId(id, userId))
   };
 }
 
@@ -253,7 +322,9 @@ async function conversationView(conversation, user) {
     participants,
     messages: messages.map((message) => serializeMessage(message, user._id)),
     unreadCount,
-    lastMessageAt: conversation.lastMessageAt ? conversation.lastMessageAt.toISOString() : null
+    lastMessageAt: conversation.lastMessageAt ? conversation.lastMessageAt.toISOString() : null,
+    canSend: conversation.kind !== 'session' || new Date() <= new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS),
+    sendUntil: conversation.kind === 'session' ? new Date(sessionEnd(session).getTime() + SESSION_CHAT_GRACE_MS).toISOString() : null
   };
 }
 
@@ -278,6 +349,21 @@ function cleanProfileText(value, label, maxLength, { required = false } = {}) {
   if (required && !trimmed) throw new Error(`${label} cannot be empty`);
   if (trimmed.length > maxLength) throw new Error(`${label} must be ${maxLength} characters or fewer`);
   return trimmed;
+}
+
+// A display name remains self-declared; these rules make accidental emails,
+// invisible characters, and rapid identity swapping less likely without
+// excluding international names.
+function cleanDisplayName(value) {
+  const name = cleanProfileText(value, 'Name', PROFILE_LIMITS.name, { required: true });
+  if (name === undefined) return undefined;
+  if (name.length < 2) throw new Error('Name must be at least 2 characters');
+  if (name.includes('@')) throw new Error('Use a display name, not an email address');
+  if ([...name].some((character) => {
+    const code = character.codePointAt(0);
+    return code < 32 || code === 127;
+  })) throw new Error('Name contains unsupported characters');
+  return name.replace(/\s+/g, ' ');
 }
 
 // Merges repeated days, drops empty ones and sorts Monday first, so the stored
@@ -309,10 +395,10 @@ async function profilePictureOf(user, context) {
   return media ? toDataUri(media) : '';
 }
 
-// What first-run setup asks for. A photo, bio and hometown are optional.
+// What first-run setup asks for. Sports, a photo, bio and hometown are
+// optional (#569): someone with no sports is shown every sport.
 const PROFILE_SETUP_REQUIREMENTS = [
   ['name', (user) => Boolean(user.name?.trim())],
-  ['sports', (user) => sportSkillsOf(user).length > 0],
   ['availability', (user) => (user.availability || []).some(({ periods }) => periods.length > 0)]
 ];
 
@@ -352,226 +438,49 @@ function cleanSportSkills(sportSkills) {
   });
 }
 
-// Works whether a reference is a raw ObjectId or a populated document.
-function idOf(value) {
-  return String(value?._id ?? value);
-}
+// Rebuild the cached summary from the timestamped event history. The history
+// is authoritative because fresh and recent ratings have different weights.
+async function applyRatingToUser(userId, value) {
+  const { qualifyingSessions, threshold, durationMs } = SOCIAL_RATING_COOLDOWN;
+  // Mongoose casts `find` filters, but aggregation pipelines are passed to
+  // MongoDB unchanged. Convert GraphQL's string ID before matching ratings.
+  const rateeId = new mongoose.Types.ObjectId(userId);
+  const [user, ratings, recentSessionAverages] = await Promise.all([
+    User.findById(userId),
+    Rating.find({ ratee: userId }).select('value createdAt').lean(),
+    Rating.aggregate([
+      { $match: { ratee: rateeId } },
+      { $group: { _id: '$session', average: { $avg: '$value' }, latestAt: { $max: '$createdAt' } } },
+      { $sort: { latestAt: -1 } },
+      { $limit: qualifyingSessions }
+    ])
+  ]);
+  if (!user) return null;
 
-function sameId(a, b) {
-  return idOf(a) === idOf(b);
-}
+  const recordedSum = ratings.reduce((sum, rating) => sum + rating.value, 0);
+  // `user.totalRatings` is the count before the current event, while `ratings`
+  // already includes that newly inserted event.
+  const legacyCount = Math.max(0, user.totalRatings - (ratings.length - 1));
+  const legacySum = user.ratingSum - (recordedSum - value);
+  const legacyRatings = legacyCount > 0
+    ? Array.from({ length: legacyCount }, () => ({
+      value: legacySum / legacyCount,
+      createdAt: new Date(0)
+    }))
+    : [];
+  const effectiveRatings = [...ratings, ...legacyRatings];
+  const totalRatings = ratingCount(effectiveRatings);
+  const socialRating = calculateSocialRating(effectiveRatings);
+  const shouldStartCooldown = recentSessionAverages.length === qualifyingSessions
+    && recentSessionAverages.every(({ average }) => average === threshold)
+    && !activeCooldownUntil(user);
 
-function isParticipant(session, userId) {
-  return session.participants.some((participant) => idOf(participant) === String(userId));
-}
-
-function sessionEnd(session) {
-  return session.endsAt
-    ? new Date(session.endsAt)
-    : new Date(new Date(session.startsAt).getTime() + DEFAULT_SESSION_LENGTH_MS);
-}
-
-// Sessions ended by the clock keep a stored status of "upcoming", so always
-// ask this rather than reading session.status.
-function hasEnded(session, now = new Date()) {
-  return session.status === 'completed' || sessionEnd(session) <= now;
-}
-
-function isCancelled(session) {
-  return session.status === 'cancelled';
-}
-
-// Last moment the host can edit or cancel, and players can leave (#361).
-function changesFreezeAt(session) {
-  return new Date(new Date(session.startsAt).getTime() - CHANGE_FREEZE_MS);
-}
-
-// When it's decided whether the session goes ahead: 5 minutes before the start.
-function rosterCheckAt(session) {
-  return new Date(new Date(session.startsAt).getTime() - JOIN_CUTOFF_MS);
-}
-
-// A regular session with at least 2 players keeps taking players until it
-// starts. Full-only sessions, and regular ones still down to the host, stop at
-// the roster check (#376).
-function joinsOpenUntilStart(session) {
-  return !session.fullOnly && (session.participants || []).length >= MIN_PLAYERS;
-}
-
-// Last moment to join.
-function joinClosesAt(session) {
-  return joinsOpenUntilStart(session) ? new Date(session.startsAt) : rosterCheckAt(session);
-}
-
-// Why a session isn't going ahead, or null if it is. Decided at the roster
-// check: a full-only session that isn't full, or any session with fewer than 2
-// players. Leaving locks at the same moment and these sessions stop taking
-// new players, so the answer can't change afterwards. Cancelled sessions have their
-// own status.
-function invalidReason(session, now = new Date()) {
-  if (isCancelled(session) || isLegacyCompleted(session)) return null;
-  if (rosterCheckAt(session) > now) return null;
-  const players = (session.participants || []).length;
-  if (session.fullOnly && players < session.maxParticipants) {
-    return 'This session only happens if it\'s full, and it didn\'t fill up in time.';
-  }
-  if (players < MIN_PLAYERS) {
-    return 'Nobody else joined this session, so it didn\'t go ahead.';
-  }
-  return null;
-}
-
-function isInvalid(session, now = new Date()) {
-  return invalidReason(session, now) !== null;
-}
-
-// Matches sessions that went (or will go) ahead, as a MongoDB filter: the
-// stored-data side of isInvalid. Use with a filter that already limits the
-// match to sessions whose roster is final.
-function validSessionsFilter() {
-  return {
-    $expr: {
-      $and: [
-        { $gte: [{ $size: { $ifNull: ['$participants', []] } }, MIN_PLAYERS] },
-        {
-          $or: [
-            { $ne: [{ $ifNull: ['$fullOnly', false] }, true] },
-            { $gte: [{ $size: { $ifNull: ['$participants', []] } }, '$maxParticipants'] }
-          ]
-        }
-      ]
-    }
-  };
-}
-
-// A session that didn't go ahead (#360, #375) reads "invalid" (shown as "Not
-// happening") until its planned end, then "cancelled", like one the host
-// called off. invalidReason still says why.
-function sessionStatus(session, now = new Date()) {
-  if (isCancelled(session)) return 'cancelled';
-  if (isInvalid(session, now)) return hasEnded(session, now) ? 'cancelled' : 'invalid';
-  if (hasEnded(session, now)) return 'completed';
-  return new Date(session.startsAt) <= now ? 'in_progress' : 'upcoming';
-}
-
-// Stored as completed before end times and no-show reports existed. These
-// keep the old rule that every participant may rate.
-function isLegacyCompleted(session) {
-  return session.status === 'completed' && !session.endsAt;
-}
-
-function noShowDeadline(session) {
-  return new Date(sessionEnd(session).getTime() + NO_SHOW_WINDOW_MS);
-}
-
-function noShowReportBy(session, userId) {
-  return (session.noShowReports || []).find((report) => idOf(report.reporter) === String(userId));
-}
-
-// How many of the other players who answered the no-show check flagged this
-// player, out of how many answered.
-function noShowTally(session, userId) {
-  const others = (session.noShowReports || []).filter((report) => idOf(report.reporter) !== String(userId));
-  const flagged = others.filter((report) => report.noShows.some((id) => idOf(id) === String(userId))).length;
-  return { flagged, answered: others.length };
-}
-
-// A no-show needs more than half of the other answers, so one player can't
-// mark someone absent on their own in a larger group. Nobody is a no-show in a
-// session that didn't go ahead.
-function isNoShow(session, userId, now = new Date()) {
-  if (isInvalid(session, now)) return false;
-  const { flagged, answered } = noShowTally(session, userId);
-  return flagged > 0 && flagged * 2 > answered;
-}
-
-// When attendance can no longer change: when the no-show check closes. Null if
-// no-shows are never decided (cancelled, didn't go ahead, or completed before
-// no-show reports existed).
-function noShowsFinalAt(session, now = new Date()) {
-  if (isCancelled(session) || isLegacyCompleted(session) || isInvalid(session, now)) return null;
-  return noShowDeadline(session);
-}
-
-function ratingEligibility(session, userId, now = new Date()) {
-  if (!userId) return { eligible: false, reason: 'Sign in to rate this session.' };
-  if (isCancelled(session)) return { eligible: false, reason: 'This session was cancelled, so there is nothing to rate.' };
-  const invalid = invalidReason(session, now);
-  if (invalid) return { eligible: false, reason: `${invalid} There is nothing to rate.` };
-  if (!isParticipant(session, userId)) {
-    return { eligible: false, reason: 'Only people who played in the session can rate it.' };
-  }
-  if (!hasEnded(session, now)) {
-    return { eligible: false, reason: 'Only completed sessions can be rated. This one hasn\'t ended yet.' };
-  }
-  if (session.ratedBy.some((id) => idOf(id) === String(userId))) {
-    return { eligible: false, reason: 'You have already rated this session.' };
-  }
-  if (isLegacyCompleted(session)) return { eligible: true, reason: null };
-  if (isNoShow(session, userId, now)) {
-    return { eligible: false, reason: 'Other players reported that you didn\'t show up, so you can\'t rate this session.' };
-  }
-  if (!noShowReportBy(session, userId)) {
-    return now <= noShowDeadline(session)
-      ? { eligible: false, reason: 'Tell us who didn\'t show up before rating the other players.' }
-      : { eligible: false, reason: 'The no-show check closed before you answered, so you can\'t rate this session.' };
-  }
-  return { eligible: true, reason: null };
-}
-
-function validateRatingSubmission(session, raterId, ratings) {
-  const { eligible, reason } = ratingEligibility(session, raterId);
-  if (!eligible) throw new Error(reason);
-  const reportedNoShows = noShowReportBy(session, raterId)?.noShows || [];
-
-  const seen = new Set();
-  for (const { userId, rating } of ratings) {
-    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-      throw new Error('Ratings must be whole numbers from 1 to 5');
-    }
-    if (String(userId) === String(raterId)) throw new Error('You cannot rate yourself');
-    if (!isParticipant(session, userId)) throw new Error('You can only rate people who played in the session');
-    if (reportedNoShows.some((id) => idOf(id) === String(userId))) {
-      throw new Error('You can\'t rate a player you reported as a no-show');
-    }
-    if (seen.has(String(userId))) throw new Error('Each player can only be rated once per submission');
-    seen.add(String(userId));
-  }
-}
-
-// Atomically folds a new rating into the user's running average, so
-// concurrent submissions can't overwrite each other's counts. Mongoose 9
-// rejects update pipelines unless updatePipeline is set explicitly.
-//
-// The same update starts a cooldown when this rating pulls the average (rounded,
-// as the app shows it) below the threshold. A rating that raises the average
-// never starts one and an active cooldown is not extended, so once a cooldown
-// ends the user is free until another rating drags them down again.
-function applyRatingToUser(userId, value) {
-  const { threshold, durationMs } = SOCIAL_RATING_COOLDOWN;
-  const newRating = {
-    $round: [{ $divide: [{ $add: ['$ratingSum', value] }, { $add: ['$totalRatings', 1] }] }, 1]
-  };
-  const lowersAverage = {
-    $or: [{ $eq: ['$totalRatings', 0] }, { $lt: [{ $multiply: [value, '$totalRatings'] }, '$ratingSum'] }]
-  };
-  const inCooldown = { $gt: [{ $ifNull: ['$cooldownUntil', null] }, '$$NOW'] };
-  return User.updateOne({ _id: userId }, [
-    {
-      $set: {
-        ratingSum: { $add: ['$ratingSum', value] },
-        totalRatings: { $add: ['$totalRatings', 1] },
-        cooldownUntil: {
-          $cond: [
-            { $and: [{ $lt: [newRating, threshold] }, lowersAverage, { $not: [inCooldown] }] },
-            { $add: ['$$NOW', durationMs] },
-            { $ifNull: ['$cooldownUntil', null] }
-          ]
-        }
-      }
-    },
-    { $set: { socialRating: { $round: [{ $divide: ['$ratingSum', '$totalRatings'] }, 1] } } }
-  ], { updatePipeline: true });
+  user.ratingSum = effectiveRatings.reduce((sum, rating) => sum + rating.value, 0);
+  user.totalRatings = totalRatings;
+  user.socialRating = socialRating;
+  if (shouldStartCooldown) user.cooldownUntil = new Date(Date.now() + durationMs);
+  await user.save();
+  return { user, cooldownStarted: shouldStartCooldown };
 }
 
 // Gives each confirmed no-show one rating of 1, once attendance is final. The
@@ -592,7 +501,28 @@ async function applyNoShowRatings(session, now = new Date()) {
       { _id: session._id, noShowRated: { $ne: userId } },
       { $addToSet: { noShowRated: userId } }
     );
-    if (claimed.modifiedCount === 1) await applyRatingToUser(userId, NO_SHOW_RATING);
+    if (claimed.modifiedCount !== 1) continue;
+    await Rating.create({
+      session: session._id,
+      ratee: userId,
+      value: NO_SHOW_RATING,
+      source: 'no_show'
+    });
+    const result = await applyRatingToUser(userId, NO_SHOW_RATING);
+    await notifyRatingActivity(
+      userId,
+      'no_show_penalty',
+      'Attendance rating applied',
+      `A missed session was recorded as a rating of ${NO_SHOW_RATING}/5. Missed sessions can limit your ability to register for future sessions.`
+    );
+    if (result?.cooldownStarted) {
+      await notifyRatingActivity(
+        userId,
+        'rating_restriction',
+        'Session access is temporarily restricted',
+        'Six completed sessions in a row were rated 1.0, so creating and joining sessions is paused for 24 hours.'
+      );
+    }
   }
   await Session.updateOne({ _id: session._id }, { $set: { noShowRatingsSettled: true } });
 }
@@ -735,6 +665,9 @@ function formatSessionInput(input) {
 
   const visibility = input.visibility || 'PUBLIC';
   if (!VISIBILITIES.includes(visibility)) throw new Error('Choose who can see this session');
+  if (visibility === 'STUDENT_ONLY' && input.hostStudentVerified !== true) {
+    throw new Error('Confirm your student status before creating a student-only session');
+  }
   if (input.inviteeIds?.length && visibility !== 'INVITE_ONLY') {
     throw new Error('Invites are only used for invite-only sessions');
   }
@@ -743,6 +676,7 @@ function formatSessionInput(input) {
     sport,
     ...formatSessionTimes(input.startsAt, input.endsAt),
     ...formatSessionLocation(input.location, input.locationPoint),
+    venueDetail: cleanProfileText(input.venueDetail, 'Venue detail', SESSION_LIMITS.venueDetail),
     skillLevel: input.skillLevel,
     skillMin: skillBand.min,
     skillMax: skillBand.max,
@@ -763,34 +697,6 @@ async function cleanInvitees(userIds, host) {
     throw new Error('Some of the people you invited could not be found');
   }
   return ids;
-}
-
-// The joinClosesAt rule as a MongoDB filter: before the roster check, or
-// before the start for a regular session that already has 2+ players.
-function joinOpenFilter(now = new Date()) {
-  return {
-    $or: [
-      { startsAt: { $gt: new Date(now.getTime() + JOIN_CUTOFF_MS) } },
-      {
-        fullOnly: { $ne: true },
-        startsAt: { $gt: now },
-        $expr: { $gte: [{ $size: { $ifNull: ['$participants', []] } }, MIN_PLAYERS] }
-      }
-    ]
-  };
-}
-
-function joinableSessionFilter(now = new Date()) {
-  return { status: 'upcoming', ...joinOpenFilter(now) };
-}
-
-// Players can leave until 5 minutes before the start (#361).
-function leavableSessionFilter(now = new Date()) {
-  return { status: 'upcoming', startsAt: { $gt: new Date(now.getTime() + CHANGE_FREEZE_MS) } };
-}
-
-function isOpen(session, now = new Date()) {
-  return session.status === 'upcoming' && new Date(session.startsAt) > now;
 }
 
 // Says why joinSession's guarded update matched nothing.
@@ -822,19 +728,6 @@ function leaveRejection(session, user) {
   return new Error('Could not leave this session. Please try again.');
 }
 
-// Matches sessions that have ended: by status, by stored end time, or (older
-// sessions) 2 hours after they started. Cancelled sessions never count as ended.
-function endedSessionsFilter(now = new Date()) {
-  return {
-    status: { $ne: 'cancelled' },
-    $or: [
-      { status: 'completed' },
-      { endsAt: { $lte: now } },
-      { endsAt: { $exists: false }, startsAt: { $lte: new Date(now.getTime() - DEFAULT_SESSION_LENGTH_MS) } }
-    ]
-  };
-}
-
 // Two people may become friends once they have played a session together.
 // Being on the roster of one that hasn't happened yet isn't enough.
 async function havePlayedTogether(userId, otherId) {
@@ -859,8 +752,10 @@ function validateDiscoveryFilter(filter = {}) {
     }
   }
   if (normalized.maxDistanceMiles !== undefined
-    && (!Number.isFinite(normalized.maxDistanceMiles) || normalized.maxDistanceMiles <= 0)) {
-    throw new Error('maxDistanceMiles must be greater than zero');
+    && (!Number.isFinite(normalized.maxDistanceMiles)
+      || normalized.maxDistanceMiles <= 0
+      || normalized.maxDistanceMiles > MAX_DISCOVERY_RADIUS_MILES)) {
+    throw new Error(`maxDistanceMiles must be greater than zero and no more than ${MAX_DISCOVERY_RADIUS_MILES}`);
   }
   if (normalized.maxDistanceMiles !== undefined && !normalized.origin) {
     throw new Error('origin is required when maxDistanceMiles is provided');
@@ -1022,6 +917,7 @@ const resolvers = {
     sportSkills: (user) => sportSkillsOf(user),
     availability: (user) => user.availability || [],
     profilePicture: (user, _, context) => profilePictureOf(user, context),
+    studentVerified: (user) => user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED',
     profileComplete: (user) => profileSetupMissing(user).length === 0,
     profileSetupMissing: (user) => profileSetupMissing(user)
   },
@@ -1037,7 +933,8 @@ const resolvers = {
     profilePicture: (user, _, context) => profilePictureOf(user, context),
     sports: (user) => sportSkillsOf(user).map(({ sport }) => sport),
     sportSkills: (user) => sportSkillsOf(user),
-    totalRatings: (user) => user.totalRatings || 0
+    totalRatings: (user) => user.totalRatings || 0,
+    studentVerified: (user) => user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED'
   },
 
   FriendRequest: {
@@ -1060,6 +957,13 @@ const resolvers = {
   },
 
   Message: {
+    image: async (message, _, context) => {
+      if (!message.image) return null;
+      if (typeof message.image === 'string' && message.image.startsWith('data:image/')) return message.image;
+      const load = context.loadMedia ||= createMediaLoader();
+      const media = await load(message.image);
+      return media?.purpose === 'chat-image' ? toDataUri(media) : null;
+    },
     id: (message) => String(message._id),
     conversationId: (message) => String(message.conversation),
     createdAt: (message) => new Date(message.createdAt).toISOString()
@@ -1151,12 +1055,14 @@ const resolvers = {
 
     getSessions: async (_, { status, filter: input }, context) => {
       const { query, filter } = discoveryQuery(status, input, context.currentUser);
-      const sessions = await Session.find(query)
-        .populate('participants')
-        .populate('host')
-        .sort({ createdAt: -1 });
+      const candidates = Session.find(query);
+      // MongoDB's $near already orders by distance. Sorting again would put
+      // the newest sessions first, even when they are hundreds of miles away.
+      if (!filter.origin) candidates.sort({ createdAt: -1 });
+      const cursor = candidates.cursor();
+      const sessions = await collectDiscoveryResults(cursor, (session) => skillRangeMatches(session, filter), MAX_DISCOVERY_RESULTS);
+      await Session.populate(sessions, ['participants', 'host']);
       return sessions
-        .filter((session) => skillRangeMatches(session, filter))
         .map((session) => {
           session._distanceMiles = distanceMiles(session, filter.origin);
           return session;
@@ -1165,7 +1071,7 @@ const resolvers = {
 
     recommendedSessions: async (_, options, context) => {
       const authenticatedUser = requireUser(context);
-      const user = await User.findById(authenticatedUser._id).select('sports sportSkills skillLevel friends');
+      const user = await User.findById(authenticatedUser._id).select('sports sportSkills skillLevel friends universityEmailVerified studentVerificationStatus');
       if (!user) throw new GraphQLError('You must be signed in to do that.', { extensions: { code: 'UNAUTHENTICATED' } });
       const { origin, maxDistanceMiles, limit } = validateRecommendationOptions(options);
       const candidates = await Session.find(recommendationQuery(user, origin, maxDistanceMiles))
@@ -1310,12 +1216,16 @@ const resolvers = {
   },
 
   Mutation: {
+    recordSessionOpen: async (_, { sessionId }, context) => {
+      const user = requireUser(context);
+      const session = await findVisibleSession(sessionId, user);
+      bestEffortGorse(() => recordGorseSessionOpen(user, session));
+      return true;
+    },
     createSession: async (_, { input }, context) => {
       const host = requireUser(context);
       assertNotInCooldown(host);
-      const { assertCanRegister, recordRegistration } = await getParticipationLimits();
-      await assertCanRegister(host);
-      const fields = formatSessionInput(input);
+      const fields = formatSessionInput({ ...input, hostStudentVerified: isVerifiedStudent(host) });
       const invitees = await cleanInvitees(input.inviteeIds, host);
       const session = await Session.create({
         ...fields,
@@ -1324,12 +1234,6 @@ const resolvers = {
         participants: [host._id],
         status: 'upcoming'
       });
-      try {
-        await recordRegistration(session._id, host._id);
-      } catch (error) {
-        await Session.deleteOne({ _id: session._id });
-        throw error;
-      }
       publishSessionUpdate(session._id, 'created');
       bestEffortGorse(() => syncGorseItems([session]));
       return populatedSessionQuery(session._id);
@@ -1358,6 +1262,9 @@ const resolvers = {
           throw new Error('Send the location name and its map point together');
         }
         Object.assign(session, formatSessionLocation(input.location, input.locationPoint));
+      }
+      if (isGiven(input.venueDetail)) {
+        session.venueDetail = cleanProfileText(input.venueDetail, 'Venue detail', SESSION_LIMITS.venueDetail);
       }
       if (isGiven(input.maxParticipants)) {
         checkMaxParticipants(input.maxParticipants);
@@ -1389,8 +1296,6 @@ const resolvers = {
     joinSession: async (_, { sessionId }, context) => {
       const user = requireUser(context);
       assertNotInCooldown(user);
-      const { assertCanRegister, recordRegistration } = await getParticipationLimits();
-      await assertCanRegister(user);
       if (!mongoose.isValidObjectId(sessionId)) throw sessionNotFound();
       // The open-spot check is part of the update's filter, so checking and
       // writing are one step: two people can't both take the last spot, even if
@@ -1408,12 +1313,6 @@ const resolvers = {
         { returnDocument: 'after' }
       );
       if (!joined) throw joinRejection(await Session.findById(sessionId), user);
-      try {
-        await recordRegistration(joined._id, user._id);
-      } catch (error) {
-        await Session.updateOne({ _id: joined._id }, { $pull: { participants: user._id } });
-        throw error;
-      }
       publishSessionUpdate(sessionId, 'joined');
       bestEffortGorse(() => recordGorseJoin(user, joined));
       return populatedSessionQuery(sessionId);
@@ -1522,7 +1421,21 @@ const resolvers = {
       let friendsSent = 0;
 
       for (const { userId, rating, addFriend } of ratings) {
-        await applyRatingToUser(userId, rating);
+        const result = await applyRatingToUser(userId, rating);
+        await notifyRatingActivity(
+          userId,
+          'rating_received',
+          'You received a session rating',
+          'A player rated you after a completed session. Your social rating helps other players understand your session history.'
+        );
+        if (result?.cooldownStarted) {
+          await notifyRatingActivity(
+            userId,
+            'rating_restriction',
+            'Session access is temporarily restricted',
+            'Six completed sessions in a row were rated 1.0, so creating and joining sessions is paused for 24 hours.'
+          );
+        }
         totalGiven += rating;
 
         if (addFriend) {
@@ -1701,6 +1614,96 @@ const resolvers = {
       return authSuccess(user, 'Verified!', { token });
     },
 
+    requestUniversityEmailVerification: async (_, { email }, context) => {
+      const user = requireUser(context);
+      if (!isUniversityEmail(email)) return { success: false, message: 'Enter a valid .edu email address.' };
+      await issueUniversityCode(user, email);
+      return { success: true, message: 'We sent a verification code to your university email.', userId: user.id };
+    },
+
+    verifyUniversityEmail: async (_, { code }, context) => {
+      const user = requireUser(context);
+      if (!user.universityCodeHash || !user.universityCodeExpires) return { success: false, message: 'No university-email code is pending.' };
+      if (user.universityCodeExpires < new Date()) return { success: false, message: 'That university-email code has expired. Request a new one.' };
+      if (user.universityCodeAttempts >= MAX_ATTEMPTS) return { success: false, message: 'Too many incorrect attempts. Request a new code.' };
+      if (hashCode(code) !== user.universityCodeHash) {
+        user.universityCodeAttempts += 1;
+        await user.save();
+        return { success: false, message: 'Incorrect code. Please try again.' };
+      }
+      user.universityCodeHash = null;
+      user.universityCodeExpires = null;
+      user.universityCodeAttempts = 0;
+      user.universityEmailVerified = true;
+      user.universityEmailVerifiedAt = new Date();
+      await user.save();
+      return { success: true, message: 'University email verified.', userId: user.id };
+    },
+
+    submitStudentIdVerification: async (_, { image, consent }, context) => {
+      const user = requireUser(context);
+      if (!consent) return { success: false, status: 'UNVERIFIED', message: 'Consent is required before FieldDay can read a student ID image.' };
+      if (!user.universityEmailVerified || !isUniversityEmail(user.universityEmail)) {
+        return { success: false, status: 'UNVERIFIED', message: 'Verify your .edu email before submitting a student ID image.' };
+      }
+      if (user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED') {
+        return { success: true, status: user.studentVerificationStatus, message: 'Your student status is already confirmed.' };
+      }
+
+      let imageBytes;
+      try {
+        imageBytes = decodeStudentIdImage(image).data;
+        const attemptedAt = new Date();
+        const attempt = await User.updateOne({
+          _id: user._id,
+          name: user.name,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: true,
+          universityEmailVerifiedAt: user.universityEmailVerifiedAt,
+          $or: [
+            { studentVerificationLastAttemptAt: null },
+            { studentVerificationLastAttemptAt: { $lte: new Date(attemptedAt - STUDENT_EVIDENCE_RETRY_MS) } }
+          ]
+        }, { $set: { studentVerificationLastAttemptAt: attemptedAt } });
+        if (!attempt.matchedCount) {
+          return { success: false, status: user.studentVerificationStatus || 'UNVERIFIED', message: 'Refresh your profile or try another scan in a few minutes.' };
+        }
+        const recognizedText = await readStudentIdText(imageBytes);
+        const result = assessRecognizedStudentCard({
+          displayName: user.name,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: user.universityEmailVerified,
+          recognizedText
+        });
+
+        const matched = result.decision === 'VERIFIED';
+        const status = matched ? 'EMAIL_AND_CARD_MATCHED' : 'REVIEW_REQUIRED';
+        const updated = await User.updateOne({
+          _id: user._id,
+          name: user.name,
+          nameUpdatedAt: user.nameUpdatedAt ?? null,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: true,
+          universityEmailVerifiedAt: user.universityEmailVerifiedAt,
+          studentVerificationLastAttemptAt: attemptedAt
+        }, {
+          $set: {
+            studentVerificationStatus: status,
+            studentVerificationMethod: 'verified-edu-plus-transient-ocr',
+            studentVerificationVerifiedAt: matched ? new Date() : null
+          }
+        });
+        if (!updated.matchedCount) {
+          return { success: false, status: 'UNVERIFIED', message: 'Your profile or university email changed during the scan. Try again.' };
+        }
+        return { success: matched, status, message: result.reason };
+      } finally {
+        // Best-effort memory hygiene: the source image is neither persisted nor
+        // logged, and its buffer is overwritten once OCR has finished/failed.
+        imageBytes?.fill(0);
+      }
+    },
+
     requestPasswordReset: async (_, { email }) => {
       // Same answer whether or not the account exists, so this can't be used
       // to find out who has a FieldDay account.
@@ -1814,10 +1817,18 @@ const resolvers = {
       return { id: String(media._id), contentType: media.contentType };
     },
 
+    uploadChatImage: async (_, { conversationId, image }, context) => {
+      const user = requireUser(context);
+      const access = await getAuthorizedConversation(conversationId, user, { allowFormerSession: true });
+      if (!access.canSend) throw new Error('You can no longer send messages in this session');
+      const media = await storeChatImage(user._id, image);
+      return { id: String(media._id), contentType: media.contentType };
+    },
+
     updateProfile: async (_, { input }, context) => {
       const user = requireUser(context);
 
-      const name = cleanProfileText(input.name, 'Name', PROFILE_LIMITS.name, { required: true });
+      const name = cleanDisplayName(input.name);
       const bio = cleanProfileText(input.bio, 'Bio', PROFILE_LIMITS.bio);
       const hometown = cleanProfileText(input.hometown, 'Hometown', PROFILE_LIMITS.hometown);
       const sportSkills = input.sportSkills ? cleanSportSkills(input.sportSkills) : undefined;
@@ -1826,7 +1837,15 @@ const resolvers = {
         ? await applyProfilePhoto(user, input.profilePhotoId)
         : null;
 
-      if (name !== undefined) user.name = name;
+      if (name !== undefined && name !== user.name) {
+        const nextAllowedAt = user.nameUpdatedAt && new Date(user.nameUpdatedAt).getTime() + DISPLAY_NAME_CHANGE_COOLDOWN_MS;
+        if (nextAllowedAt && nextAllowedAt > Date.now()) {
+          throw new Error(`You can change your display name again after ${new Date(nextAllowedAt).toISOString()}`);
+        }
+        resetStudentVerification(user);
+        user.name = name;
+        user.nameUpdatedAt = new Date();
+      }
       if (bio !== undefined) user.bio = bio;
       if (hometown !== undefined) user.hometown = hometown;
       if (availability !== undefined) user.availability = availability;
@@ -1864,12 +1883,16 @@ const resolvers = {
       return conversationView(conversation, user);
     },
 
-    sendMessage: async (_, { conversationId, body, clientMessageId }, context) => {
+    sendMessage: async (_, { conversationId, body, imageId, clientMessageId }, context) => {
       const user = requireUser(context);
       const access = await getAuthorizedConversation(conversationId, user, { allowFormerSession: true });
       if (!access.canSend) throw new Error('You can no longer send messages in this session');
       if (!clientMessageId || clientMessageId.length > 100) throw new Error('clientMessageId is required');
-      const cleanedBody = cleanMessageBody(body);
+      const image = imageId && mongoose.isValidObjectId(imageId)
+        ? await Media.findOne({ _id: imageId, owner: user._id, purpose: 'chat-image' })
+        : null;
+      if (imageId && !image) throw new Error('Chat image not found');
+      const cleanedBody = cleanMessageBody(body, { required: !image });
       const existing = await Message.findOne({ conversation: access.conversation._id, clientMessageId }).populate('sender', 'name profilePicture');
       if (existing) return serializeMessage(existing, user._id);
       let message;
@@ -1878,6 +1901,7 @@ const resolvers = {
           conversation: access.conversation._id,
           sender: user._id,
           body: cleanedBody,
+          image: image?._id,
           clientMessageId,
           readBy: [user._id]
         });
@@ -1886,10 +1910,24 @@ const resolvers = {
         message = await Message.findOne({ conversation: access.conversation._id, clientMessageId });
       }
       await Conversation.updateOne({ _id: access.conversation._id }, { $set: { lastMessageAt: message.createdAt } });
-      await message.populate('sender', 'name profilePicture');
+      if (image) await Media.updateOne({ _id: image._id }, { $set: { expiresAt: null } });
+      await message.populate([{ path: 'sender', select: 'name profilePicture' }, { path: 'image' }]);
       const serialized = serializeMessage(message, user._id);
       chatEvents.emit('message', String(access.conversation._id), { ...serialized, mine: false, read: false });
       return serialized;
+    },
+
+    toggleMessageHighlight: async (_, { messageId }, context) => {
+      const user = requireUser(context);
+      const message = await Message.findById(messageId);
+      if (!message) throw new Error('Message not found');
+      await getAuthorizedConversation(message.conversation, user, { allowFormerSession: true });
+      const alreadyHighlighted = (message.highlightedBy || []).some((id) => sameId(id, user._id));
+      if (alreadyHighlighted) message.highlightedBy.pull(user._id);
+      else message.highlightedBy.addToSet(user._id);
+      await message.save();
+      await message.populate('sender', 'name profilePicture');
+      return serializeMessage(message, user._id);
     },
 
     markConversationRead: async (_, { conversationId }, context) => {

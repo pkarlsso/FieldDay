@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import { Avatar, Card, IconButton, PrimaryButton, ScreenHeader, SportIcon, Stat, StatusBadge } from '../components/ui';
+import { Avatar, Card, IconButton, PrimaryButton, ScreenHeader, SportIcon, Stat, StatusBadge, StudentBadge } from '../components/ui';
 import { colors } from '../theme';
 import { useCurrentUser } from '../useCurrentUser';
 import { graphql } from '../../api';
@@ -14,7 +14,7 @@ import { GET_OR_CREATE_DIRECT_CONVERSATION } from '../../graphql/queries';
 const QUERY = `
   query PublicProfile($id: ID!) {
     findUserById(id: $id) {
-      id name bio hometown profilePicture socialRating totalRatings
+      id name bio hometown profilePicture socialRating totalRatings studentVerified
       sportSkills { sport skillLevel }
     }
   }
@@ -96,7 +96,10 @@ export default function UserProfileScreen({ route, navigation }) {
       <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 60, gap: 16 }}>
         <Card style={{ alignItems: 'center', paddingVertical: 26 }}>
           <Avatar name={profile.name} uri={profile.profilePicture} color={colors.purple} size={86} />
-          <Text style={{ color: colors.ink, fontSize: 25, fontWeight: '900', marginTop: 14 }}>{profile.name}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 14 }}>
+            <Text style={{ color: colors.ink, fontSize: 25, fontWeight: '900' }}>{profile.name}</Text>
+            {profile.studentVerified ? <StudentBadge compact /> : null}
+          </View>
           {profile.hometown ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
               <Ionicons name="location-outline" size={15} color={colors.muted} />
@@ -107,7 +110,7 @@ export default function UserProfileScreen({ route, navigation }) {
             <Text style={{ color: colors.muted, marginTop: 6, textAlign: 'center', lineHeight: 20 }}>{profile.bio}</Text>
           ) : null}
           <View style={{ flexDirection: 'row', alignSelf: 'stretch', borderTopWidth: 1, borderTopColor: colors.line, marginTop: 18, paddingTop: 16 }}>
-            <Stat value={profile.socialRating > 0 ? profile.socialRating.toFixed(1) : '—'} label="social rating" color={colors.purple} />
+            <Stat value={profile.socialRating > 0 ? profile.socialRating.toFixed(1) : '—'} label="weighted rating" color={colors.purple} />
             <Stat value={profile.totalRatings || 0} label="ratings" color={colors.green} />
             <Stat value={sportSkills.length} label="sports" color={colors.blue} />
           </View>

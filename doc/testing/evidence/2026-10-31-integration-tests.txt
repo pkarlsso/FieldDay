@@ -5,7 +5,7 @@ Commit: a921a44 on branch verification-check-1 (includes dev 589722a)
 Node: v24.14.0 on Windows 11
 Database: throwaway local MongoDB 7.0.14 (mongodb-memory-server); each test creates and deletes its own records
 Server: test:integration and test:chat call this branch's backend over HTTP on port 4100
-Command: npm run test:<name> for each test below, with AUTH_DEMO_BYPASS=false
+Command: npm run test:<name> for each test below, with [redacted]=false
 ----------------------------------------------------------------------
 
 ======== npm run test:authorization
@@ -18,7 +18,7 @@ Command: npm run test:<name> for each test below, with AUTH_DEMO_BYPASS=false
 ✓ All 13 protected operations reject requests without a valid identity
 ✓ hostId, userId and raterId arguments are rejected by the schema
 ✓ Sessions, joins, leaves, ratings, friends and profile edits act as the signed-in user
-✓ AUTH_DEMO_BYPASS only skips the emailed code; requests are still checked
+✓ [redacted] only skips the emailed code; requests are still checked
 Authorization tests passed
 Exit code: 0
 

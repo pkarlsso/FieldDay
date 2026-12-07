@@ -21,22 +21,17 @@ import Notification from '../src/models/Notification.js';
 import NotificationPreference from '../src/models/NotificationPreference.js';
 import logger from '../src/utils/logger.js';
 import SessionRegistration from '../src/models/SessionRegistration.mjs';
-import {
-  NEW_PLAYER_TIER,
-  getParticipationTier,
-  getParticipationTierForUser,
-  recordRegistration
-} from '../src/utils/participationLimits.mjs';
 
 const tag = `accounts-${Date.now()}`;
 const emailFor = (name) => `${tag}-${name}@example.test`;
 const PASSWORD = 'Sup3r-secret!';
 const createdEmails = [];
-const codes = { twoFactor: {}, reset: {} };
+const codes = { twoFactor: {}, reset: {}, university: {} };
 
 // The real senders would email a code; capture it instead.
 mailer.sendTwoFactorEmail = async (email, code) => { codes.twoFactor[email] = code; };
 mailer.sendPasswordResetEmail = async (email, code) => { codes.reset[email] = code; };
+mailer.sendUniversityVerificationEmail = async (email, code) => { codes.university[email] = code; };
 
 // The shared logger records uncaught errors and keeps the process alive, which
 // would let a failed assertion end the run with exit code 0. A test should stop
@@ -120,6 +115,34 @@ try {
   assert.equal(await authenticateRequest({ headers: { authorization: 'Bearer nope' } }), null);
   assert.equal(await authenticateRequest({ headers: {} }), null);
 
+  // ---- university-email verification ------------------------------------
+  const requestUniversity = 'mutation($e:String!){requestUniversityEmailVerification(email:$e){success message}}';
+  const verifyUniversity = 'mutation($c:String!){verifyUniversityEmail(code:$c){success message}}';
+  const currentAlice = () => User.findById(alice.userId);
+  const invalidUniversity = await ok(requestUniversity, { e: 'alice@example.com' }, await currentAlice());
+  assert.equal(invalidUniversity.requestUniversityEmailVerification.success, false, 'non-.edu addresses are rejected');
+  const universityEmail = `${tag}-alice@purdue.edu`;
+  const requestedUniversity = await ok(requestUniversity, { e: universityEmail }, await currentAlice());
+  assert.equal(requestedUniversity.requestUniversityEmailVerification.success, true);
+  assert.match(codes.university[universityEmail], /^\d{6}$/, 'the server issues a one-time code through the mailer');
+  const wrongUniversity = await ok(verifyUniversity, { c: '000000' }, await currentAlice());
+  assert.equal(wrongUniversity.verifyUniversityEmail.success, false, 'a wrong code cannot verify a user');
+  const verifiedUniversity = await ok(verifyUniversity, { c: codes.university[universityEmail] }, await currentAlice());
+  assert.equal(verifiedUniversity.verifyUniversityEmail.success, true);
+  const universityUser = await currentAlice();
+  assert.equal(universityUser.universityEmailVerified, true);
+  assert.equal(universityUser.universityEmail, universityEmail);
+  assert.equal(universityUser.universityCodeHash, null, 'successful verification consumes the challenge');
+  const publicStudentBadge = 'query($id:ID!){findUserById(id:$id){studentVerified}}';
+  assert.equal((await ok(publicStudentBadge, { id: alice.userId }, await currentAlice())).findUserById.studentVerified, false, 'a verified .edu inbox alone does not create a public student badge');
+  await User.updateOne({ _id: alice.userId }, { $set: { studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED' } });
+  assert.equal((await ok(publicStudentBadge, { id: alice.userId }, await currentAlice())).findUserById.studentVerified, true, 'only a completed email-and-card match creates the public student badge');
+  const expirationEmail = `${tag}-expiry@purdue.edu`;
+  await ok(requestUniversity, { e: expirationEmail }, await currentAlice());
+  await User.updateOne({ _id: alice.userId }, { $set: { universityCodeExpires: new Date(Date.now() - 1000) } });
+  const expiredUniversity = await ok(verifyUniversity, { c: codes.university[expirationEmail] }, await currentAlice());
+  assert.equal(expiredUniversity.verifyUniversityEmail.success, false, 'expired codes cannot verify a user');
+
   await AuthSession.updateOne({ _id: stored._id }, { expiresAt: new Date(Date.now() - 1000) });
   restored = await ok(restore, { t: alice.token });
   assert.equal(restored.restoreSession.success, false, 'an expired session must not restore');
@@ -200,7 +223,14 @@ try {
   assert.equal(await User.findOne({ email: emailFor('unverified') }), null);
 
   googleAuth.verifyGoogleIdToken = async () => { throw new Error('bad token'); };
-  assert.equal((await ok(google, { t: 'x' })).googleSignIn.success, false, 'invalid Google token rejected');
+  // This is an expected rejected-login path, so do not let the logger's
+  // test-only fatal-error setting terminate the process before the assertion.
+  logger.exitOnError = false;
+  try {
+    assert.equal((await ok(google, { t: 'x' })).googleSignIn.success, false, 'invalid Google token rejected');
+  } finally {
+    logger.exitOnError = true;
+  }
 
   // ---- #105 profile editing ----------------------------------------------
   const update = `mutation($i:UpdateProfileInput!){updateProfile(input:$i){
@@ -280,62 +310,6 @@ try {
   const rate = (ratings) => ({ s: sid, x: ratings });
   const players = { host, guest, third, outsider };
 
-  // ---- rating-based participation limits -------------------------------
-  assert.equal(getParticipationTier(4.5).limit, null);
-  assert.deepEqual(getParticipationTier(4.0), { minimumRating: 4.0, limit: 5, windowDays: 7 });
-  assert.deepEqual(getParticipationTier(3.5), { minimumRating: 3.5, limit: 2, windowDays: 7 });
-  assert.deepEqual(getParticipationTier(3.0), { minimumRating: 3.0, limit: 1, windowDays: 7 });
-  assert.deepEqual(getParticipationTier(2.5), { minimumRating: 2.5, limit: 1, windowDays: 14 });
-  assert.deepEqual(getParticipationTier(1.9), { minimumRating: 0, limit: 1, windowDays: 30 });
-  assert.equal(getParticipationTierForUser({ socialRating: 0, totalRatings: 0 }), NEW_PLAYER_TIER, 'unrated is not rated badly');
-  assert.deepEqual(getParticipationTierForUser({ socialRating: 1.9, totalRatings: 3 }), getParticipationTier(1.9));
-
-  // A brand-new account can create more than one session.
-  const newcomer = await User.create({ name: 'Newcomer', email: emailFor('newcomer') });
-  createdEmails.push(emailFor('newcomer'));
-
-  const limitedCreate = await User.create({
-    name: 'Limited Creator', email: emailFor('limited-create'), socialRating: 3.0, ratingSum: 9, totalRatings: 3
-  });
-  createdEmails.push(emailFor('limited-create'));
-  // The host is the signed-in user; sessions must start in the future.
-  const createSessionMutation = 'mutation($input:CreateSessionInput!){createSession(input:$input){id}}';
-  const daysFromNow = (days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-  const createInput = {
-    sport: 'Tennis',
-    startsAt: daysFromNow(3),
-    location: 'Test Court',
-    locationPoint: { longitude: -86.9, latitude: 40.4 },
-    skillLevel: 2,
-    maxParticipants: 4
-  };
-  const limitedCreated = await ok(createSessionMutation, { input: createInput }, limitedCreate);
-  sessionIds.push(limitedCreated.createSession.id);
-  await fails(createSessionMutation, {
-    input: { ...createInput, startsAt: daysFromNow(4) }
-  }, limitedCreate, 'allows 1 new session registration per rolling 7 days');
-
-  for (const days of [3, 4]) {
-    const created = await ok(createSessionMutation, { input: { ...createInput, startsAt: daysFromNow(days) } }, newcomer);
-    sessionIds.push(created.createSession.id);
-  }
-
-  const limitedJoin = await User.create({
-    name: 'Limited Joiner', email: emailFor('limited-join'), socialRating: 3.0, ratingSum: 9, totalRatings: 3
-  });
-  createdEmails.push(emailFor('limited-join'));
-  const joinStartsAt = new Date(daysFromNow(5));
-  const joinTarget = await Session.create({
-    sport: 'Tennis', date: joinStartsAt.toISOString().slice(0, 10), time: '22:00', startsAt: joinStartsAt,
-    location: 'Test Court', locationPoint: { type: 'Point', coordinates: [-86.9, 40.4] },
-    participants: [host._id], host: host._id, status: 'upcoming'
-  });
-  sessionIds.push(joinTarget._id);
-  await recordRegistration(joinTarget._id, limitedJoin._id);
-  // joinSession always joins the signed-in user, so there is no userId to misuse.
-  const joinMutation = 'mutation($sessionId:ID!){joinSession(sessionId:$sessionId){id}}';
-  await fails(joinMutation, { sessionId: String(joinTarget._id) }, limitedJoin, 'allows 1 new session registration per rolling 7 days');
-
   await fails(submit, rate([{ userId: ids.guest, rating: 6 }]), players.host, 'whole numbers from 1 to 5');
   await fails(submit, rate([{ userId: ids.guest, rating: 0 }]), players.host, 'whole numbers from 1 to 5');
   await fails(submit, rate([{ userId: ids.host, rating: 5 }]), players.host, 'cannot rate yourself');
@@ -355,7 +329,7 @@ try {
   assert.equal(first.friendRequestsSent, 1);
   const guestAfter = first.updatedUsers.find((user) => user.id === ids.guest);
   assert.equal(guestAfter.totalRatings, 3);
-  assert.equal(guestAfter.socialRating, 4.3, '(8 + 5) / 3 rounded to one decimal');
+  assert.equal(guestAfter.socialRating, 4.9, 'fresh ratings have more weight than the all-time baseline');
   assert.equal(await Rating.countDocuments({ session: session._id, rater: host._id }), 2, 'each rating is stored');
   assert.deepEqual((await User.findById(guest._id)).friends.map(String), [], 'rating opt-in waits for acceptance');
   assert.deepEqual((await User.findById(host._id)).friends.map(String), []);
@@ -384,11 +358,24 @@ try {
   assert.deepEqual((await User.findById(guest._id)).friends.map(String), [ids.host], 'accepted friendship is mutual');
   assert.deepEqual((await User.findById(host._id)).friends.map(String), [ids.guest]);
 
+  // TC-FR11-01: the recipient can see the request in their in-app
+  // notifications within 5 seconds of it being sent.
+  const sentAt = performance.now();
   const declined = (await ok(
     `mutation($id:ID!){sendFriendRequest(recipientId:$id){${requestFields}}}`,
     { id: ids.outsider },
     host
   )).sendFriendRequest;
+  let inbox = [];
+  while (performance.now() - sentAt < 5000) {
+    inbox = (await ok('query{getNotifications{type title}}', {}, outsider)).getNotifications;
+    if (inbox.some((n) => n.type === 'friend_request')) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const notifiedMs = performance.now() - sentAt;
+  assert.ok(inbox.some((n) => n.type === 'friend_request' && n.title === 'New friend request'), 'the request shows in the recipient\'s notifications');
+  assert.ok(notifiedMs < 5000, `friend request notification took ${Math.round(notifiedMs)} ms; the limit is 5000 ms`);
+  logger.info(`Friend request notification visible to the recipient in ${Math.round(notifiedMs)} ms (limit 5000 ms)`);
   const decline = await ok(
     `mutation($id:ID!){declineFriendRequest(requestId:$id){${requestFields}}}`,
     { id: declined.id },

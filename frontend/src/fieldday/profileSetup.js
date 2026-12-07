@@ -23,12 +23,11 @@ export const SETUP_STEP_LABELS = {
   availability: 'when you are usually free',
 };
 
-// The same checks as the server's profileSetupMissing, for the form. A photo
-// is optional.
-export function missingSetupSteps({ name, skills, availability }) {
+// The same checks as the server's profileSetupMissing, for the form. Sports
+// and a photo are optional (#569).
+export function missingSetupSteps({ name, availability }) {
   const missing = [];
   if (!name.trim()) missing.push('name');
-  if (skills.length === 0) missing.push('sports');
   if (!availability.some(({ periods }) => periods.length > 0)) missing.push('availability');
   return missing;
 }

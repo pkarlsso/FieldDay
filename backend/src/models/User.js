@@ -2,6 +2,9 @@ import mongoose from 'mongoose';
 
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
+  // Display names are not legal-identity proof. This only limits impersonation
+  // churn after a user has selected the name people see in the app.
+  nameUpdatedAt: { type: Date, default: null },
   email: { type: String, required: true, unique: true },
   bio: { type: String, default: '' },
   hometown: { type: String, default: '' },
@@ -42,7 +45,19 @@ const userSchema = new mongoose.Schema({
   twoFactorAttempts: { type: Number, default: 0 },
   passwordResetCodeHash: { type: String, default: null },
   passwordResetCodeExpires: { type: Date, default: null },
-  passwordResetAttempts: { type: Number, default: 0 }
+  passwordResetAttempts: { type: Number, default: 0 },
+  universityEmail: { type: String, default: null, lowercase: true, trim: true },
+  universityEmailVerified: { type: Boolean, default: false },
+  universityEmailVerifiedAt: { type: Date, default: null },
+  universityCodeHash: { type: String, default: null },
+  universityCodeExpires: { type: Date, default: null },
+  universityCodeAttempts: { type: Number, default: 0 },
+  // No ID image, OCR text, or card number is stored. These fields record only
+  // the outcome of a verified .edu + transient card-text comparison.
+  studentVerificationStatus: { type: String, enum: ['UNVERIFIED', 'EMAIL_AND_CARD_MATCHED', 'REVIEW_REQUIRED'], default: 'UNVERIFIED' },
+  studentVerificationMethod: { type: String, default: null },
+  studentVerificationVerifiedAt: { type: Date, default: null },
+  studentVerificationLastAttemptAt: { type: Date, default: null }
 });
 
 export default mongoose.model('User', userSchema);

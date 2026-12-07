@@ -9,6 +9,9 @@ const sessionSchema = new mongoose.Schema({
   // step. Older sessions without one are treated as ending 2 hours after start.
   endsAt: { type: Date },
   location: { type: String, required: true },
+  // Optional host-supplied context such as "north court by the scoreboard".
+  // This is a description, not a claim about the venue's physical dimensions.
+  venueDetail: { type: String, default: '' },
   locationPoint: {
     type: {
       type: String,
@@ -37,7 +40,7 @@ const sessionSchema = new mongoose.Schema({
   host: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   // Who can find and join the session. Sessions stored before this field
   // existed have none and are treated as PUBLIC.
-  visibility: { type: String, enum: ['PUBLIC', 'FRIENDS', 'INVITE_ONLY'], default: 'PUBLIC' },
+  visibility: { type: String, enum: ['PUBLIC', 'FRIENDS', 'INVITE_ONLY', 'STUDENT_ONLY'], default: 'PUBLIC' },
   // People the host invited. Only used by INVITE_ONLY sessions.
   invitees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   // Stored status is not updated when a session ends; the resolvers derive

@@ -240,6 +240,52 @@ try {
   await nothingFor({ stranger: heard.stranger, 'signed-out viewer A': a }, friendsOnly);
   console.log('✓ Clock events for private sessions follow the same rule');
 
+  // Student-only events reach currently verified students, including clients
+  // that connected before verification status was checked for this event.
+  const [studentHost, confirmedStudent, emailOnlyStudent] = await Promise.all([
+    'student-host', 'confirmed-student', 'email-only-student'
+  ].map((name) => {
+    createdEmails.push(emailFor(name));
+    return User.create({ name, email: emailFor(name), socialRating: 5, ratingSum: 5, totalRatings: 1 });
+  }));
+  await User.updateOne({ _id: confirmedStudent._id }, {
+    $set: { universityEmailVerified: true, studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED' }
+  });
+  await User.updateOne({ _id: studentHost._id }, {
+    $set: { universityEmailVerified: true, studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED' }
+  });
+  await User.updateOne({ _id: emailOnlyStudent._id }, { $set: { universityEmailVerified: true } });
+  const studentClients = {
+    studentHost: signIn(studentHost),
+    confirmedStudent: signIn(confirmedStudent),
+    emailOnlyStudent: signIn(emailOnlyStudent),
+    unrelated: signIn(stranger)
+  };
+  await Promise.all(Object.values(studentClients).map(connected));
+  const studentHeard = Object.fromEntries(Object.entries(studentClients).map(([name, client]) => [name, watch(client)]));
+  const studentOnly = (await ok(CREATE, {
+    input: validInput({ visibility: 'STUDENT_ONLY' })
+  }, await User.findById(studentHost._id))).createSession.id;
+  await Promise.all([
+    studentHeard.studentHost.next(studentOnly, 'created'),
+    studentHeard.confirmedStudent.next(studentOnly, 'created')
+  ]);
+  await nothingFor({
+    emailOnlyStudent: studentHeard.emailOnlyStudent,
+    unrelated: studentHeard.unrelated,
+    friend: heard.friend,
+    invitee: heard.invitee,
+    'signed-out viewer A': a,
+    'signed-out viewer B': b
+  }, studentOnly);
+  await User.updateOne({ _id: confirmedStudent._id }, { $set: { studentVerificationStatus: 'PENDING' } });
+  const anotherStudentSession = (await ok(CREATE, {
+    input: validInput({ visibility: 'STUDENT_ONLY' })
+  }, await User.findById(studentHost._id))).createSession.id;
+  await studentHeard.studentHost.next(anotherStudentSession, 'created');
+  await nothingFor({ confirmedStudent: studentHeard.confirmedStudent }, anotherStudentSession);
+  console.log('✓ Student-only realtime updates follow current verification status');
+
   console.log('Realtime tests passed');
 } catch (error) {
   console.error(error);

@@ -10,6 +10,7 @@ const { ok, fails, createUsers, fresh } = harness;
 const CREATE = `mutation($i:CreateSessionInput!){createSession(input:$i){
   id visibility invitees{id} participants{id} }}`;
 const GET = 'query($id:ID!){getSession(id:$id){id visibility invitees{id}}}';
+const RECORD_OPEN = 'mutation($id:ID!){recordSessionOpen(sessionId:$id)}';
 const DISCOVER = 'query($f:SessionDiscoveryFilterInput){getSessions(status:"upcoming",filter:$f){id}}';
 const JOIN = 'mutation($s:ID!){joinSession(sessionId:$s){id participants{id}}}';
 const LEAVE = 'mutation($s:ID!){leaveSession(sessionId:$s){id}}';
@@ -27,7 +28,16 @@ const unfriend = (a, b) => Promise.all([
 ]);
 
 await runTest(harness, async () => {
-  const [host, friend, invitee, stranger, latecomer] = await createUsers(['host', 'friend', 'invitee', 'stranger', 'latecomer']);
+  const [host, friend, invitee, stranger, latecomer, studentHost, confirmedStudent, emailOnlyStudent] = await createUsers([
+    'host', 'friend', 'invitee', 'stranger', 'latecomer', 'student-host', 'confirmed-student', 'email-only-student'
+  ]);
+  await User.updateOne({ _id: confirmedStudent._id }, {
+    $set: { universityEmailVerified: true, studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED' }
+  });
+  await User.updateOne({ _id: studentHost._id }, {
+    $set: { universityEmailVerified: true, studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED' }
+  });
+  await User.updateOne({ _id: emailOnlyStudent._id }, { $set: { universityEmailVerified: true } });
   await befriend(host, friend);
 
   // ---- Creating sessions ---------------------------------------------------
@@ -44,6 +54,10 @@ await runTest(harness, async () => {
   assert.equal(pub.visibility, 'PUBLIC', 'public is the default');
   assert.equal(friendsOnly.visibility, 'FRIENDS');
   assert.deepEqual(inviteOnly.invitees.map((u) => u.id), [idOf(invitee)], 'duplicates and the host are dropped from invites');
+
+  assert.equal((await ok(RECORD_OPEN, { id: pub.id }, await fresh(stranger))).recordSessionOpen, true, 'a viewer can record opening a public session');
+  await fails(RECORD_OPEN, { id: friendsOnly.id }, await fresh(stranger), 'Session not found');
+  await fails(RECORD_OPEN, { id: inviteOnly.id }, await fresh(stranger), 'Session not found');
   // Stored before visibility existed: no field at all.
   const legacy = await Session.collection.insertOne({
     sport: 'Tennis', date: '2030-01-01', time: '10:00', startsAt: new Date(Date.now() + 48 * 3600000),
@@ -58,6 +72,22 @@ await runTest(harness, async () => {
   const discover = async (user, filter = {}) => (await ok(DISCOVER, { f: filter }, user)).getSessions
     .map((s) => s.id).filter((id) => ours.has(id)).sort();
   const expected = (...ids) => ids.sort();
+
+  // ---- student-only visibility --------------------------------------------
+  await fails(CREATE, {
+    i: sessionInput({ visibility: 'STUDENT_ONLY' })
+  }, await fresh(emailOnlyStudent), 'Confirm your student status');
+  const studentOnly = (await ok(CREATE, {
+    i: sessionInput({ visibility: 'STUDENT_ONLY' })
+  }, await fresh(studentHost))).createSession;
+  ours.add(studentOnly.id);
+  await fails(GET, { id: studentOnly.id }, await fresh(stranger), 'Session not found');
+  await fails(JOIN, { s: studentOnly.id }, await fresh(stranger), 'Session not found');
+  assert.ok((await discover(await fresh(confirmedStudent))).includes(studentOnly.id), 'confirmed students can discover student-only sessions');
+  assert.ok(!(await discover(await fresh(emailOnlyStudent))).includes(studentOnly.id), 'a verified inbox alone is not enough');
+  assert.ok(!(await discover(await fresh(stranger))).includes(studentOnly.id), 'unverified users cannot discover student-only sessions');
+  await ok(JOIN, { s: studentOnly.id }, await fresh(confirmedStudent));
+  console.log('✓ Student-only sessions require a confirmed card match for creation, discovery and joining');
 
   for (const filter of [{}, ORIGIN]) {
     assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId), 'signed out: public only');
