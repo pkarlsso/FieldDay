@@ -147,10 +147,10 @@ await runTest(harness, async () => {
   await fails(JOIN, { s: inviteOnly.id }, await fresh(latecomer), 'Session not found');
   const invited = (await ok(INVITE, { s: inviteOnly.id, u: [idOf(latecomer)] }, await fresh(host))).inviteToSession;
   assert.deepEqual(invited.invitees.map((u) => u.id).sort(), [idOf(invitee), idOf(latecomer)].sort());
-  assert.deepEqual(await discover(await fresh(latecomer)), expected(pub.id, legacyId, inviteOnly.id), 'a new invite shows up in discovery');
+  assert.deepEqual(await discover(await fresh(latecomer)), expected(pub.id, legacyId, outsideViewport.id, inviteOnly.id), 'a new invite shows up in discovery');
 
   await ok(UNINVITE, { s: inviteOnly.id, u: idOf(latecomer) }, await fresh(host));
-  assert.deepEqual(await discover(await fresh(latecomer)), expected(pub.id, legacyId), 'removing an invite hides the session again');
+  assert.deepEqual(await discover(await fresh(latecomer)), expected(pub.id, legacyId, outsideViewport.id), 'removing an invite hides the session again');
   await fails(JOIN, { s: inviteOnly.id }, await fresh(latecomer), 'Session not found');
 
   await ok(UNINVITE, { s: inviteOnly.id, u: idOf(invitee) }, await fresh(host));
