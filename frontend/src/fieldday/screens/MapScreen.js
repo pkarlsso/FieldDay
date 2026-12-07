@@ -114,6 +114,7 @@ export default function MapScreen({ navigation, filter }) {
         setSessions([]);
         setViewportTooBroad(true);
       } else {
+        setSessions([]);
         setSearchError(error.message || 'Could not load sessions for this map area.');
         logger.error('Could not load map sessions:', error);
       }
