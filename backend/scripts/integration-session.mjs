@@ -43,7 +43,7 @@ async function expectGraphqlError(query, variables, user, expectedMessage) {
 const CREATE = 'mutation($input:CreateSessionInput!){createSession(input:$input){id startsAt location locationPoint{coordinates} skillLevel maxParticipants host{id} participants{id}}}';
 const JOIN = 'mutation($sessionId:ID!){joinSession(sessionId:$sessionId){participants{id}}}';
 const LEAVE = 'mutation($sessionId:ID!){leaveSession(sessionId:$sessionId){participants{id}}}';
-const DISCOVER = 'query($filter:SessionDiscoveryFilterInput){getSessions(status:"upcoming",filter:$filter){id sport skillLevel}}';
+const DISCOVER = 'query($filter:SessionDiscoveryFilterInput){getSessions(status:"upcoming",filter:$filter){id sport skillLevel location}}';
 const input = (overrides = {}) => ({
   sport: 'Pickleball',
   startsAt: startsAtIso,
@@ -96,16 +96,32 @@ try {
   await expectGraphqlError(CREATE, { input: input({ maxParticipants: 1 }) }, host, 'Maximum players must be a whole number from 2 to 50');
   await expectGraphqlError(CREATE, { input: input({ maxParticipants: 51 }) }, host, 'Maximum players must be a whole number from 2 to 50');
   await expectGraphqlError(CREATE, { input: input({ maxParticipants: 2.5 }) }, host, 'Int cannot represent non-integer value: 2.5');
+  await expectGraphqlError(CREATE, { input: input({ location: 'x'.repeat(256) }) }, host, 'Location must be 255 characters or fewer');
   if (await Session.countDocuments({ host: host._id }) !== 0) throw new Error('invalid session input was persisted');
 
-  const created = await graphql(CREATE, { input: input() }, host);
+  // Deliberately use every allowed character without a trailing space: location
+  // labels are trimmed by the backend before storage.
+  const longLocation = (`France A. Córdova Recreational Sports Center at Purdue University — ${'North court '.repeat(20)}`).slice(0, 254) + 'x';
+  if (longLocation.length !== 255) throw new Error('Long-location test fixture must be exactly 255 characters');
+  const created = await graphql(CREATE, { input: input({ location: longLocation }) }, host);
   const sessionId = created.createSession.id;
   sessionIds.push(sessionId);
   if (created.createSession.host.id !== String(host._id)) throw new Error('host was not taken from the token');
   if (created.createSession.participants.length !== 1) throw new Error('host was not added');
   if (created.createSession.startsAt !== startsAtIso) throw new Error('timestamp was not returned as ISO');
   if (created.createSession.locationPoint.coordinates.join(',') !== '-86.9147,40.4259') throw new Error('GeoJSON coordinates were not stored');
+  if (created.createSession.location !== longLocation) throw new Error('A 255-character location label was not stored');
   if (created.createSession.skillLevel !== 2 || created.createSession.maxParticipants !== 2) throw new Error('capacity and skill level were not stored');
+
+  // Seattle-to-India-scale discovery is allowed when the player intentionally
+  // chooses a worldwide search. The cap still rejects accidental giant values.
+  const worldwide = await graphql(DISCOVER, {
+    filter: { origin: { longitude: 77.1025, latitude: 28.7041 }, maxDistanceMiles: 12500 }
+  });
+  if (!worldwide.getSessions.some((session) => session.id === sessionId)) throw new Error('Worldwide discovery did not return a distant session');
+  await expectGraphqlError(DISCOVER, {
+    filter: { origin: { longitude: 77.1025, latitude: 28.7041 }, maxDistanceMiles: 12501 }
+  }, null, 'maxDistanceMiles must be greater than zero and no more than 12500');
 
   await expectGraphqlError(LEAVE, { sessionId }, host, 'host cannot leave');
   await expectGraphqlError(JOIN, { sessionId }, host, 'You are hosting this session');
