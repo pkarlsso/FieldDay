@@ -61,10 +61,12 @@ export default function LiveExploreScreen({ navigation }) {
   const [locating, setLocating] = useState(true);
   const [origin, setOrigin] = useState(null);
   const [draft, setDraft] = useState(DEFAULT_DISCOVERY_FILTER);
+  const [committedFilter, setCommittedFilter] = useState(DEFAULT_DISCOVERY_FILTER);
   // The filter behind the list on screen, so live updates refetch the same list.
   const appliedFilter = useRef(null);
   const load = useCallback(async (nextFilter) => {
     appliedFilter.current = nextFilter;
+    setCommittedFilter(nextFilter);
     try {
       const [discovered, recommended] = await Promise.all([
         loadDiscoverySessions(nextFilter),
@@ -128,7 +130,7 @@ export default function LiveExploreScreen({ navigation }) {
     return <View style={{ flex: 1, backgroundColor: colors.page }}>
       <ScreenHeader title="Explore" />
       <ViewSwitch mode={mode} onChange={setMode} />
-      <View style={{ flex: 1 }}><MapScreen navigation={navigation} /></View>
+      <View style={{ flex: 1 }}><MapScreen navigation={navigation} filter={committedFilter} /></View>
     </View>;
   }
 
