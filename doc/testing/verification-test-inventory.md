@@ -10,8 +10,6 @@ In the SDP, FR-9 is Session Attendance Confirmation and FR-10 is Friend Manageme
 
 The RVTM uses `TC-FR2-03` twice for different tests. This table names them `TC-FR2-03A` and `TC-FR2-03B` so both are traceable.
 
-**Closeout note (2026-12-06):** Gabriel reports completing the manual app testing and that the relevant feature PRs have merged to `dev`. This general report is not linked to individual test-run records, so it does not close rows whose stated acceptance criteria still need evidence. The `Automated?` column describes the test method; it is not a pass/fail field. AWS staging activity does not prove instance-failover or Gorse-tunnel recovery. Issue [#388](https://github.com/pkarlsso/FieldDay/issues/388) still tracks replacement/IP-change recovery, and no recovery run is recorded here. Keep those tests partial or not run until the run and results are recorded.
-
 | Test Case ID | Level | Description | Req. ID | Test Owner | Tool | Automated? | CI Integrated? | Implementation and PR | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
@@ -84,7 +82,9 @@ The RVTM uses `TC-FR2-03` twice for different tests. This table names them `TC-F
 | TC-FR1-06 | Integration and unit | A full-only session stops taking players 5 minutes before the start and is called off unless it is full. | FR-1 | Ethan Ottinger | Node integration script and unit tests | Yes | Yes. Backend test job and Unit tests check. | **Complete.** #375 and #376 ([PR 378](https://github.com/pkarlsso/FieldDay/pull/378)). `test:attendance` checks the early join cutoff and that a session that didn't fill is off. The `sessionTiming` unit tests check `joinClosesAt`, `invalidReason` for full and not-full sessions, and the matching MongoDB join filter. | [PR 378 Backend test run](https://github.com/pkarlsso/FieldDay/actions/runs/42510166791/job/128821302847), [Unit log, 2026-12-03](evidence/2026-12-03-unit-tests.txt) |
 | TC-FR1-07 | Integration and unit | In the 5 minutes before the start, the host can't edit or cancel and players can't leave. A regular session with 2+ players keeps taking players until it starts. | FR-1 | Ethan Ottinger | Node integration script and unit tests | Yes | Yes. Backend test job and Unit tests check. | **Complete.** #361 and #376 ([PR 378](https://github.com/pkarlsso/FieldDay/pull/378); the window was shortened from 2 hours to 5 minutes after review). `test:attendance` checks the freeze on edit, cancel and leave and late joins for regular sessions. The `sessionTiming` unit tests check `changesFreezeAt`, `leavableSessionFilter` and `joinOpenFilter`. | [PR 378 Backend test run](https://github.com/pkarlsso/FieldDay/actions/runs/42510166791/job/128821302847), [Unit log, 2026-12-03](evidence/2026-12-03-unit-tests.txt) |
 
-## Evidence available now
+## Manual app testing reported by Gabriel
+
+Gabriel tested FieldDay on his iPhone. He exercised sign-up/sign-in, profile and sport preferences, finding and joining sessions, and creating sessions. Team testing also covered session discovery on the map, recommendations, friend requests, and chat. The core flows worked; feedback focused mainly on UI polish. A specific test date and TestFlight build number were not recorded, so this report is qualitative evidence rather than a complete test execution record.
 
 - [PR #91](https://github.com/pkarlsso/FieldDay/pull/91) is merged: MongoDB session create, timestamp, GeoJSON, join, duplicate join, and leave integration path.
 - [PR #127](https://github.com/pkarlsso/FieldDay/pull/127) is open and green: iOS build-path fix. [CI / Application Build log](https://github.com/pkarlsso/FieldDay/actions/runs/35546154185).
