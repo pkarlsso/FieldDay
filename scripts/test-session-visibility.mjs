@@ -80,6 +80,7 @@ await runTest(harness, async () => {
     assert.deepEqual(await discover(await fresh(friend), filter), expected(pub.id, legacyId, friendsOnly.id), `friend ${mode}: + friends-only`);
     assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id), `invitee ${mode}: + invite-only`);
     assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id), `host ${mode}: all`);
+  }
   // ---- student-only visibility --------------------------------------------
   await fails(CREATE, {
     i: sessionInput({ visibility: 'STUDENT_ONLY' })
