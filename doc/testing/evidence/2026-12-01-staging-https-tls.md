@@ -10,22 +10,22 @@ environment.
 
 ## Endpoint checked
 
-`https://lnt6maanv3.execute-api.us-east-2.amazonaws.com/staging/health`
+`https://<staging-api-id>.execute-api.us-east-2.amazonaws.com/staging/health`
 
 ## Commands and observed result
 
 ```sh
 curl --fail --silent --show-error --output /dev/null \
   --write-out 'HTTP %{http_code}\n' \
-  https://lnt6maanv3.execute-api.us-east-2.amazonaws.com/staging/health
+  https://<staging-api-id>.execute-api.us-east-2.amazonaws.com/staging/health
 ```
 
 Result: `HTTP 200`.
 
 ```sh
 openssl s_client \
-  -connect lnt6maanv3.execute-api.us-east-2.amazonaws.com:443 \
-  -servername lnt6maanv3.execute-api.us-east-2.amazonaws.com \
+  -connect <staging-api-id>.execute-api.us-east-2.amazonaws.com:443 \
+  -servername <staging-api-id>.execute-api.us-east-2.amazonaws.com \
   </dev/null 2>/dev/null
 ```
 

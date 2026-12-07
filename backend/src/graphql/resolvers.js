@@ -15,8 +15,11 @@ import { validatePasswordStrength, PASSWORD_REQUIREMENTS, hashPassword, verifyPa
 import { generateCode, hashCode, CODE_TTL_MS, MAX_ATTEMPTS } from '../utils/twoFactor.js';
 import { RESET_CODE_TTL_MS } from '../utils/passwordReset.js';
 import { createNotification, getPreferences } from '../utils/notifications.js';
-import { createMediaLoader, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
+import { createMediaLoader, decodeStudentIdImage, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
+import { assessRecognizedStudentCard } from '../services/studentEvidence.js';
+import { readStudentIdText } from '../services/studentIdOcr.js';
 import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
+import { collectDiscoveryResults } from '../utils/collectDiscoveryResults.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
   bestEffort as bestEffortGorse,
@@ -81,6 +84,11 @@ const MAX_INVITEES = 49;
 const DEFAULT_DISCOVERY_RADIUS_MILES = 25;
 const MILES_TO_METERS = 1609.344;
 const SESSION_LIMITS = { sport: 30, location: 255, venueDetail: 160, minParticipants: 2, maxParticipants: 50 };
+// A radius is intentionally bounded even when someone elects to search far
+// from home. 12,500 miles covers the whole globe without accepting malformed
+// or accidentally unbounded geo queries.
+const MAX_DISCOVERY_RADIUS_MILES = 12500;
+const MAX_DISCOVERY_RESULTS = 500;
 // Maps the host's 1-3 skill level onto the 1-5 scale that discovery filters
 // use, matching Explore's Beginner / Intermediate / Advanced options.
 const SKILL_LEVEL_RANGES = { 1: { min: 1, max: 2 }, 2: { min: 2, max: 4 }, 3: { min: 4, max: 5 } };
@@ -92,6 +100,7 @@ const COMPLETED_SESSIONS_LIMIT = 20;
 // needs six distinct completed-session outcomes, all averaging 1.0, and lasts
 // only one day. The event history in Rating is the source of truth.
 const SOCIAL_RATING_COOLDOWN = { qualifyingSessions: 6, threshold: 1, durationMs: 24 * HOUR_MS };
+const STUDENT_EVIDENCE_RETRY_MS = 5 * 60 * 1000;
 
 function normalizeEmail(email) {
   return email.trim().toLowerCase();
@@ -110,7 +119,14 @@ function isUniversityEmail(email) {
   return typeof email === 'string' && /^[^@\s]+@[^@\s]+\.edu$/i.test(email.trim());
 }
 
+function resetStudentVerification(user) {
+  user.studentVerificationStatus = 'UNVERIFIED';
+  user.studentVerificationMethod = null;
+  user.studentVerificationVerifiedAt = null;
+}
+
 async function issueUniversityCode(user, email) {
+  resetStudentVerification(user);
   const code = generateCode();
   user.universityEmail = normalizeEmail(email);
   user.universityEmailVerified = false;
@@ -150,7 +166,7 @@ function assertNotInCooldown(user) {
 }
 
 // profilePhoto is needed to resolve uploaded photos; sportSkills for `sports`.
-const PUBLIC_USER_FIELDS = 'name bio hometown profilePicture profilePhoto sports sportSkills skillLevel socialRating totalRatings';
+const PUBLIC_USER_FIELDS = 'name bio hometown profilePicture profilePhoto sports sportSkills skillLevel socialRating totalRatings studentVerificationStatus';
 
 function publicUserQuery(id) {
   return User.findById(id).select(PUBLIC_USER_FIELDS);
@@ -733,8 +749,10 @@ function validateDiscoveryFilter(filter = {}) {
     }
   }
   if (normalized.maxDistanceMiles !== undefined
-    && (!Number.isFinite(normalized.maxDistanceMiles) || normalized.maxDistanceMiles <= 0)) {
-    throw new Error('maxDistanceMiles must be greater than zero');
+    && (!Number.isFinite(normalized.maxDistanceMiles)
+      || normalized.maxDistanceMiles <= 0
+      || normalized.maxDistanceMiles > MAX_DISCOVERY_RADIUS_MILES)) {
+    throw new Error(`maxDistanceMiles must be greater than zero and no more than ${MAX_DISCOVERY_RADIUS_MILES}`);
   }
   if (normalized.maxDistanceMiles !== undefined && !normalized.origin) {
     throw new Error('origin is required when maxDistanceMiles is provided');
@@ -896,6 +914,7 @@ const resolvers = {
     sportSkills: (user) => sportSkillsOf(user),
     availability: (user) => user.availability || [],
     profilePicture: (user, _, context) => profilePictureOf(user, context),
+    studentVerified: (user) => user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED',
     profileComplete: (user) => profileSetupMissing(user).length === 0,
     profileSetupMissing: (user) => profileSetupMissing(user)
   },
@@ -911,7 +930,8 @@ const resolvers = {
     profilePicture: (user, _, context) => profilePictureOf(user, context),
     sports: (user) => sportSkillsOf(user).map(({ sport }) => sport),
     sportSkills: (user) => sportSkillsOf(user),
-    totalRatings: (user) => user.totalRatings || 0
+    totalRatings: (user) => user.totalRatings || 0,
+    studentVerified: (user) => user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED'
   },
 
   FriendRequest: {
@@ -1032,12 +1052,14 @@ const resolvers = {
 
     getSessions: async (_, { status, filter: input }, context) => {
       const { query, filter } = discoveryQuery(status, input, context.currentUser);
-      const sessions = await Session.find(query)
-        .populate('participants')
-        .populate('host')
-        .sort({ createdAt: -1 });
+      const candidates = Session.find(query);
+      // MongoDB's $near already orders by distance. Sorting again would put
+      // the newest sessions first, even when they are hundreds of miles away.
+      if (!filter.origin) candidates.sort({ createdAt: -1 });
+      const cursor = candidates.cursor();
+      const sessions = await collectDiscoveryResults(cursor, (session) => skillRangeMatches(session, filter), MAX_DISCOVERY_RESULTS);
+      await Session.populate(sessions, ['participants', 'host']);
       return sessions
-        .filter((session) => skillRangeMatches(session, filter))
         .map((session) => {
           session._distanceMiles = distanceMiles(session, filter.origin);
           return session;
@@ -1615,6 +1637,70 @@ const resolvers = {
       return { success: true, message: 'University email verified.', userId: user.id };
     },
 
+    submitStudentIdVerification: async (_, { image, consent }, context) => {
+      const user = requireUser(context);
+      if (!consent) return { success: false, status: 'UNVERIFIED', message: 'Consent is required before FieldDay can read a student ID image.' };
+      if (!user.universityEmailVerified || !isUniversityEmail(user.universityEmail)) {
+        return { success: false, status: 'UNVERIFIED', message: 'Verify your .edu email before submitting a student ID image.' };
+      }
+      if (user.studentVerificationStatus === 'EMAIL_AND_CARD_MATCHED') {
+        return { success: true, status: user.studentVerificationStatus, message: 'Your student status is already confirmed.' };
+      }
+
+      let imageBytes;
+      try {
+        imageBytes = decodeStudentIdImage(image).data;
+        const attemptedAt = new Date();
+        const attempt = await User.updateOne({
+          _id: user._id,
+          name: user.name,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: true,
+          universityEmailVerifiedAt: user.universityEmailVerifiedAt,
+          $or: [
+            { studentVerificationLastAttemptAt: null },
+            { studentVerificationLastAttemptAt: { $lte: new Date(attemptedAt - STUDENT_EVIDENCE_RETRY_MS) } }
+          ]
+        }, { $set: { studentVerificationLastAttemptAt: attemptedAt } });
+        if (!attempt.matchedCount) {
+          return { success: false, status: user.studentVerificationStatus || 'UNVERIFIED', message: 'Refresh your profile or try another scan in a few minutes.' };
+        }
+        const recognizedText = await readStudentIdText(imageBytes);
+        const result = assessRecognizedStudentCard({
+          displayName: user.name,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: user.universityEmailVerified,
+          recognizedText
+        });
+
+        const matched = result.decision === 'VERIFIED';
+        const status = matched ? 'EMAIL_AND_CARD_MATCHED' : 'REVIEW_REQUIRED';
+        const updated = await User.updateOne({
+          _id: user._id,
+          name: user.name,
+          nameUpdatedAt: user.nameUpdatedAt ?? null,
+          universityEmail: user.universityEmail,
+          universityEmailVerified: true,
+          universityEmailVerifiedAt: user.universityEmailVerifiedAt,
+          studentVerificationLastAttemptAt: attemptedAt
+        }, {
+          $set: {
+            studentVerificationStatus: status,
+            studentVerificationMethod: 'verified-edu-plus-transient-ocr',
+            studentVerificationVerifiedAt: matched ? new Date() : null
+          }
+        });
+        if (!updated.matchedCount) {
+          return { success: false, status: 'UNVERIFIED', message: 'Your profile or university email changed during the scan. Try again.' };
+        }
+        return { success: matched, status, message: result.reason };
+      } finally {
+        // Best-effort memory hygiene: the source image is neither persisted nor
+        // logged, and its buffer is overwritten once OCR has finished/failed.
+        imageBytes?.fill(0);
+      }
+    },
+
     requestPasswordReset: async (_, { email }) => {
       // Same answer whether or not the account exists, so this can't be used
       // to find out who has a FieldDay account.
@@ -1753,6 +1839,7 @@ const resolvers = {
         if (nextAllowedAt && nextAllowedAt > Date.now()) {
           throw new Error(`You can change your display name again after ${new Date(nextAllowedAt).toISOString()}`);
         }
+        resetStudentVerification(user);
         user.name = name;
         user.nameUpdatedAt = new Date();
       }
