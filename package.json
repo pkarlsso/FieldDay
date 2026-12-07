@@ -42,8 +42,8 @@
     "eslint-plugin-react-native": "^5.0.0",
     "eslint-plugin-react-refresh": "^0.5.7",
     "globals": "^17.14.0",
-    "glob": "14.0.4",
-    "minimatch": "11.0.5",
+    "glob": "14.0.6",
+    "minimatch": "11.0.10",
     "patch-package": "^8.0.1",
     "typescript-eslint": "^8.72.1"
   },
@@ -63,14 +63,15 @@
       "glob": "$glob"
     },
     "@expo/fingerprint@0.21.8": {
-      "glob": "$glob"
+      "glob": "$glob",
+      "minimatch": "$minimatch"
     },
     "@expo/metro-config": {
       "glob": "$glob"
     },
     "minimatch@^10.2.2": "$minimatch",
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "10.2.6"
+      "minimatch": "$minimatch"
     },
     "minimatch@3.1.5": {
       "brace-expansion": "1.1.21"
