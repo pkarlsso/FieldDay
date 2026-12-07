@@ -1069,7 +1069,9 @@ const resolvers = {
       const isRadiusSearch = Boolean(filter.origin) && !filter.viewportBounds;
       // $near provides nearest-first ordering; list and viewport queries retain
       // newest-first ordering.
-      if (!isRadiusSearch) sessionsQuery.sort({ createdAt: -1 });
+      if (!isRadiusSearch) {
+        sessionsQuery.sort({ createdAt: -1, _id: -1 });
+      }
       const cursor = sessionsQuery.lean().cursor();
       const resultLimit = filter.viewportBounds
         ? MAX_VIEWPORT_DISCOVERY_RESULTS
