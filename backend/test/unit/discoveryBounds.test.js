@@ -13,23 +13,40 @@ describe('discovery viewport bounds', () => {
     const bounds = { north: 40.5, south: 40.4, east: -86.8, west: -86.9 };
     assert.deepEqual(validateDiscoveryViewport(bounds), bounds);
     assert.deepEqual(discoveryViewportQuery(bounds), {
-      locationPoint: {
-        $geoWithin: {
-          $geometry: {
-            type: 'Polygon',
-            coordinates: [[[-86.9, 40.4], [-86.8, 40.4], [-86.8, 40.5], [-86.9, 40.5], [-86.9, 40.4]]],
+      $and: [
+        {
+          locationPoint: {
+            $geoWithin: {
+              $geometry: {
+                type: 'Polygon',
+                coordinates: [[[-86.9, 40.4], [-86.8, 40.4], [-86.8, 40.5], [-86.9, 40.5], [-86.9, 40.4]]],
+              },
+            },
           },
         },
-      },
+        { 'locationPoint.coordinates.1': { $gte: 40.4, $lte: 40.5 } },
+      ],
     });
   });
 
   it('splits antimeridian-crossing bounds into two polygons', () => {
     const query = discoveryViewportQuery({ north: 10, south: 9.5, east: -179.5, west: 179.5 });
-    assert.equal(query.$or.length, 2);
-    assert.deepEqual(query.$or.map(({ locationPoint }) => locationPoint.$geoWithin.$geometry.coordinates[0]), [
+    const [polygonFilter, latitudeFilter] = query.$and;
+    assert.equal(polygonFilter.$or.length, 2);
+    assert.deepEqual(polygonFilter.$or.map(({ locationPoint }) => locationPoint.$geoWithin.$geometry.coordinates[0]), [
       [[179.5, 9.5], [180, 9.5], [180, 10], [179.5, 10], [179.5, 9.5]],
       [[-180, 9.5], [-179.5, 9.5], [-179.5, 10], [-180, 10], [-180, 9.5]],
+    ]);
+    assert.deepEqual(latitudeFilter, { 'locationPoint.coordinates.1': { $gte: 9.5, $lte: 10 } });
+  });
+
+  it('omits the zero-width half when the west longitude is exactly 180', () => {
+    const query = discoveryViewportQuery({ north: 10, south: 9.5, east: -179.5, west: 180 });
+    const [polygonFilter] = query.$and;
+
+    assert.equal(polygonFilter.$or.length, 1);
+    assert.deepEqual(polygonFilter.$or[0].locationPoint.$geoWithin.$geometry.coordinates[0], [
+      [-180, 9.5], [-179.5, 9.5], [-179.5, 10], [-180, 10], [-180, 9.5],
     ]);
   });
 
@@ -93,7 +110,7 @@ describe('discovery viewport bounds', () => {
       assert.equal(results.length, 100);
       assert.equal(results[0]._id, 'eligible-0');
       assert.equal(results[0].id, 'eligible-0');
-      assert.deepEqual(capturedSort, { createdAt: -1 });
+      assert.deepEqual(capturedSort, { createdAt: -1, _id: -1 });
       assert.equal(cursorClosed, true);
       assert.deepEqual(capturedQuery.$or, [
         { visibility: { $in: ['PUBLIC', null] } },
@@ -104,7 +121,10 @@ describe('discovery viewport bounds', () => {
       ]);
       assert.equal(capturedQuery.locationPoint, undefined);
       assert.equal(capturedQuery.$and.length, 2);
-      assert.equal(capturedQuery.$and[1].locationPoint.$geoWithin.$geometry.type, 'Polygon');
+      assert.equal(capturedQuery.$and[1].$and[0].locationPoint.$geoWithin.$geometry.type, 'Polygon');
+      assert.deepEqual(capturedQuery.$and[1].$and[1], {
+        'locationPoint.coordinates.1': { $gte: 40.4, $lte: 40.5 },
+      });
       assert.equal(populate.mock.calls[0].arguments[0].length, 100);
     } finally {
       find.mock.restore();
@@ -198,7 +218,7 @@ describe('discovery viewport bounds', () => {
 
       assert.equal(results.length, 500);
       assert.equal(results[0].id, 'eligible-0');
-      assert.deepEqual(capturedSort, { createdAt: -1 });
+      assert.deepEqual(capturedSort, { createdAt: -1, _id: -1 });
       assert.equal(cursorClosed, true);
       assert.equal(populate.mock.calls[0].arguments[0].length, 500);
     } finally {

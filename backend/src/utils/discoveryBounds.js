@@ -83,14 +83,31 @@ function polygonQuery(west, south, east, north) {
 
 export function discoveryViewportQuery(bounds) {
   const validated = validateDiscoveryViewport(bounds);
+  const latitudeBounds = {
+    'locationPoint.coordinates.1': { $gte: validated.south, $lte: validated.north },
+  };
   if (validated.west <= validated.east) {
-    return polygonQuery(validated.west, validated.south, validated.east, validated.north);
+    return {
+      $and: [
+        polygonQuery(validated.west, validated.south, validated.east, validated.north),
+        latitudeBounds,
+      ],
+    };
   }
 
+  const polygons = [
+    validated.west < 180
+      ? polygonQuery(validated.west, validated.south, 180, validated.north)
+      : null,
+    validated.east > -180
+      ? polygonQuery(-180, validated.south, validated.east, validated.north)
+      : null,
+  ].filter(Boolean);
+
   return {
-    $or: [
-      polygonQuery(validated.west, validated.south, 180, validated.north),
-      polygonQuery(-180, validated.south, validated.east, validated.north),
+    $and: [
+      { $or: polygons },
+      latitudeBounds,
     ],
   };
 }
