@@ -19,6 +19,7 @@ import { createMediaLoader, decodeStudentIdImage, storeChatImage, storeProfilePh
 import { assessRecognizedStudentCard } from '../services/studentEvidence.js';
 import { readStudentIdText } from '../services/studentIdOcr.js';
 import { VISIBILITIES, canViewSession, isVerifiedStudent, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
+import { discoveryViewportQuery, validateDiscoveryViewport } from '../utils/discoveryBounds.js';
 import { collectDiscoveryResults } from '../utils/collectDiscoveryResults.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
@@ -82,6 +83,7 @@ const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const DAY_PERIODS = ['MORNING', 'AFTERNOON', 'EVENING'];
 const MAX_INVITEES = 49;
 const DEFAULT_DISCOVERY_RADIUS_MILES = 25;
+const MAX_VIEWPORT_DISCOVERY_RESULTS = 100;
 const MILES_TO_METERS = 1609.344;
 const SESSION_LIMITS = { sport: 30, location: 255, venueDetail: 160, minParticipants: 2, maxParticipants: 50 };
 // A radius is intentionally bounded even when someone elects to search far
@@ -745,6 +747,11 @@ function parseSkillRange(skillRange) {
 
 function validateDiscoveryFilter(filter = {}) {
   const normalized = { ...filter };
+  if (normalized.viewportBounds) {
+    normalized.viewportBounds = validateDiscoveryViewport(normalized.viewportBounds);
+    normalized.origin = undefined;
+    normalized.maxDistanceMiles = undefined;
+  }
   if (normalized.origin) {
     const { longitude, latitude } = normalized.origin;
     if (longitude < -180 || longitude > 180 || latitude < -90 || latitude > 90) {
@@ -817,7 +824,10 @@ function discoveryQuery(status, input, user) {
     };
   }
   if (filter.tags?.length) query.tags = { $all: filter.tags };
-  if (filter.origin) {
+  if (filter.viewportBounds) {
+    query.$and ||= [];
+    query.$and.push(discoveryViewportQuery(filter.viewportBounds));
+  } else if (filter.origin) {
     const maxDistanceMiles = filter.maxDistanceMiles ?? DEFAULT_DISCOVERY_RADIUS_MILES;
     query.locationPoint = {
       $near: {
@@ -1055,18 +1065,28 @@ const resolvers = {
 
     getSessions: async (_, { status, filter: input }, context) => {
       const { query, filter } = discoveryQuery(status, input, context.currentUser);
-      const candidates = Session.find(query);
-      // MongoDB's $near already orders by distance. Sorting again would put
-      // the newest sessions first, even when they are hundreds of miles away.
-      if (!filter.origin) candidates.sort({ createdAt: -1 });
-      const cursor = candidates.cursor();
-      const sessions = await collectDiscoveryResults(cursor, (session) => skillRangeMatches(session, filter), MAX_DISCOVERY_RESULTS);
+      const sessionsQuery = Session.find(query);
+      const isRadiusSearch = Boolean(filter.origin) && !filter.viewportBounds;
+      // $near provides nearest-first ordering; list and viewport queries retain
+      // newest-first ordering.
+      if (!isRadiusSearch) {
+        sessionsQuery.sort({ createdAt: -1, _id: -1 });
+      }
+      const cursor = sessionsQuery.lean().cursor();
+      const resultLimit = filter.viewportBounds
+        ? MAX_VIEWPORT_DISCOVERY_RESULTS
+        : MAX_DISCOVERY_RESULTS;
+      const sessions = await collectDiscoveryResults(
+        cursor,
+        (session) => skillRangeMatches(session, filter),
+        resultLimit
+      );
       await Session.populate(sessions, ['participants', 'host']);
-      return sessions
-        .map((session) => {
-          session._distanceMiles = distanceMiles(session, filter.origin);
-          return session;
-        });
+      return sessions.map((session) => {
+        session.id = String(session._id);
+        session._distanceMiles = distanceMiles(session, filter.origin);
+        return session;
+      });
     },
 
     recommendedSessions: async (_, options, context) => {
