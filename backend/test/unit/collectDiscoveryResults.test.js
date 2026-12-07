@@ -7,7 +7,7 @@ test('applies the result cap after matching, not before it', async () => {
     ...Array.from({ length: 500 }, (_, index) => ({ id: `unmatched-${index}`, skillMatch: false })),
     { id: 'older-match-1', skillMatch: true },
     { id: 'older-match-2', skillMatch: true },
-    { id: 'beyond-cap', skillMatch: true },
+    { id: 'beyond-cap', skillMatch: true }
   ];
   let closed = false;
   const cursor = {

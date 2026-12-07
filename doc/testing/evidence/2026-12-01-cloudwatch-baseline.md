@@ -1,6 +1,6 @@
 # CloudWatch baseline — 2026-12-01
 
-**Test:** TC-NFR3-01 — 30-day deployed-health observation  
+**Test:** TC-NFR3-01 — 30-day deployed-health observation
 **Status:** Partial — observation started; the required 30-day window has not elapsed.
 
 ## Read-only baseline

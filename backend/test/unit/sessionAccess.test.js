@@ -65,6 +65,20 @@ describe('canViewSession', () => {
   });
 });
 
+describe('student-only visibility', () => {
+  it('requires a verified inbox and card match for a new viewer', () => {
+    const session = { visibility: 'STUDENT_ONLY', host: 'host', participants: [] };
+    const student = { _id: 'student', universityEmailVerified: true };
+    assert.equal(canViewSession(session, student), false);
+    assert.equal(visibleSessionsFilter(student).$or.some((rule) => rule.visibility === 'STUDENT_ONLY'), false);
+    student.studentVerificationStatus = 'EMAIL_AND_CARD_MATCHED';
+    assert.equal(canViewSession(session, student), true);
+    assert.equal(visibleSessionsFilter(student).$or.some((rule) => rule.visibility === 'STUDENT_ONLY'), true);
+    student.universityEmailVerified = false;
+    assert.equal(canViewSession(session, student), false);
+  });
+});
+
 describe('visibleSessionsFilter', () => {
   it('only matches public sessions for someone not signed in', () => {
     assert.deepEqual(visibleSessionsFilter(null), { $or: [{ visibility: { $in: ['PUBLIC', null] } }] });

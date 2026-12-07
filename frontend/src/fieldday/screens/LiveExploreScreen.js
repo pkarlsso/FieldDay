@@ -9,7 +9,18 @@ import MapScreen from './MapScreen';
 import logger from '../../logger';
 
 const sportOptions = Object.keys(sports);
-const radiusOptions = [5, 10, 25, 50];
+const radiusOptions = [
+  { miles: 5, label: '5 mi' },
+  { miles: 10, label: '10 mi' },
+  { miles: 25, label: '25 mi' },
+  { miles: 50, label: '50 mi' },
+  { miles: 100, label: '100 mi' },
+  { miles: 250, label: '250 mi' },
+  { miles: 500, label: '500 mi' },
+  { miles: 1000, label: '1,000 mi' },
+  { miles: 5000, label: '5,000 mi' },
+  { miles: 12500, label: 'Worldwide' },
+];
 const VIEW_MODES = [{ value: 'list', label: 'List' }, { value: 'map', label: 'Map' }];
 
 // Switches Explore between the session list and the map, which used to be its
@@ -34,7 +45,6 @@ function ViewSwitch({ mode, onChange }) {
     </View>
   );
 }
-
 const skillOptions = [
   { label: 'Any skill', min: undefined, max: undefined },
   { label: 'Beginner', min: 1, max: 2 },
@@ -133,7 +143,7 @@ export default function LiveExploreScreen({ navigation }) {
       {showFilters ? <Card style={{ gap: 12 }}>
         <Text style={{ color: colors.ink, fontSize: 18, fontWeight: '900' }}>Filter sessions</Text>
         <Text style={{ color: colors.muted, fontWeight: '800' }}>Distance</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{radiusOptions.map((radius) => <Pill key={radius} label={`${radius} mi`} active={draft.maxDistanceMiles === radius} onPress={() => setDraft((current) => ({ ...current, maxDistanceMiles: radius }))} />)}</View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{radiusOptions.map(({ miles, label }) => <Pill key={miles} label={label} active={draft.maxDistanceMiles === miles} onPress={() => setDraft((current) => ({ ...current, maxDistanceMiles: miles }))} />)}</View>
         <Text style={{ color: colors.muted, fontWeight: '800' }}>Sport</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{sportOptions.map((sport) => <Pill key={sport} label={sport} active={draft.sports.includes(sport)} color={sports[sport].color} onPress={() => toggleSport(sport)} />)}</View>
         <Text style={{ color: colors.muted, fontWeight: '800' }}>Skill</Text>
