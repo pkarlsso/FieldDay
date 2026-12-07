@@ -1,4 +1,4 @@
-Planned controlled deployed-Gorse test.# FieldDay Verification Test Inventory
+# FieldDay Verification Test Inventory
 
 Last updated: 2026-12-06
 
@@ -12,7 +12,6 @@ The RVTM uses `TC-FR2-03` twice for different tests. This table names them `TC-F
 
 | Test Case ID | Level | Description | Req. ID | Test Owner | Tool | Automated? | CI Integrated? | Implementation and PR | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-
 | TC-FR1-01 | Integration | Create 50 varied sessions and verify each appears in discovery within 3 seconds. | FR-1 | Gabriel Ogbalor | Node integration script and synthetic simulation | Yes | Yes. Backend test job and 30-user isolated simulation. | Complete for backend integration scope. `test:integration` creates 50 varied public sessions, verifies each appears through the public discovery query, and fails if that query exceeds three seconds; the full isolated local run completed base discovery in 22.9 ms. The supplemental CI simulation creates 30 sessions and emits its creation duration but does not change this acceptance result. | [Volume test evidence](evidence/2026-12-01-session-discovery-volume.md), [Synthetic simulation evidence](evidence/2026-12-01-synthetic-simulation.md) |
 | TC-FR1-02 | Integration | Try creating sessions with missing sport, date/time, or location and expect descriptive errors. | FR-1 | Gabriel Ogbalor | Node integration script | Yes | Yes. Backend test job. | Complete. `test:integration` rejects omitted required sport, start time, and location fields; empty sport/location; malformed start time; and invalid coordinates. It also proves failed validation does not persist a session. | [Session validation evidence](evidence/2026-12-01-session-validation.md) |
 | TC-FR2-03A | Integration | Try invalid schedule values and participant limits and verify rejection before persistence. | FR-1 | Gabriel Ogbalor | Node integration script | Yes | Yes. Backend test job. | Complete. `test:integration` rejects an end time before start time plus capacities below 2, above 50, or non-integer; failed validation leaves no session in MongoDB. | [Session validation evidence](evidence/2026-12-01-session-validation.md) |
