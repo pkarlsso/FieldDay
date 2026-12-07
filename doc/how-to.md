@@ -136,6 +136,8 @@ For local Android development, follow [Android local development setup](android-
 
 **Expected result:** The app sends requests to your local backend, and changes to your development database stay in that environment. Check the backend terminal and API URL if requests fail.
 
+For a native Android development build, emulator networking, Google sign-in prerequisites, and manual evidence requirements, see [Android development build](android-development-build.md).
+
 ### How to run checks before opening a pull request
 
 **Purpose:** Catch common errors before asking the team to review your work.
