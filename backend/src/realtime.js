@@ -12,9 +12,9 @@ import { visibilityOf } from './utils/sessionAccess.js';
 // disconnected just refetches everything when it reconnects.
 //
 // Even an id and a reason say that a session exists and when people join it,
-// so events for friends-only and invite-only sessions only go to the people
-// who may see that session. Each signed-in connection joins a room named after
-// its user for this.
+// so private session events only go to people who may see that session.
+// Verified-student membership is resolved when sending each event so a recent
+// verification or revocation applies without requiring a socket reconnect.
 const SESSION_UPDATED = 'session:updated';
 // How often the clock check looks for sessions that started or ended.
 const CLOCK_INTERVAL_MS = 30 * 1000;
@@ -55,6 +55,14 @@ async function privateAudience(session) {
   if (visibilityOf(session) === 'FRIENDS') {
     const host = await User.findById(session.host, 'friends');
     userIds.push(...(host?.friends || []));
+  } else if (visibilityOf(session) === 'STUDENT_ONLY') {
+    // Resolve the audience at send time so verification or revocation takes
+    // effect immediately, even for sockets that have been connected for hours.
+    const verifiedStudents = await User.find({
+      universityEmailVerified: true,
+      studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED'
+    }).distinct('_id');
+    userIds.push(...verifiedStudents);
   } else {
     userIds.push(...(session.invitees || []));
   }

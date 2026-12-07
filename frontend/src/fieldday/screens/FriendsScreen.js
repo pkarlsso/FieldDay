@@ -4,27 +4,27 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { graphql } from '../../api';
-import { Avatar, Card, IconButton, NotificationButton, PrimaryButton, ScreenHeader, StatusBadge } from '../components/ui';
+import { Avatar, Card, IconButton, NotificationButton, PrimaryButton, ScreenHeader, StatusBadge, StudentBadge } from '../components/ui';
 import { colors } from '../theme';
 import { useCurrentUserWithReload } from '../useCurrentUser';
 import { GET_OR_CREATE_DIRECT_CONVERSATION } from '../../graphql/queries';
 
 const REQUEST_FIELDS = `
   id status createdAt
-  requester { id name profilePicture sports socialRating }
-  recipient { id name profilePicture sports socialRating }
+  requester { id name profilePicture sports socialRating studentVerified }
+  recipient { id name profilePicture sports socialRating studentVerified }
 `;
 
 const REQUESTS_QUERY = `
   query FriendRequests {
     getMyFriendRequests { ${REQUEST_FIELDS} }
-    getFriendCandidates { id name profilePicture sports socialRating }
+    getFriendCandidates { id name profilePicture sports socialRating studentVerified }
   }
 `;
 
 const LOOKUP_QUERY = `
   query FindUsers($name: String!) {
-    searchUsersByName(name: $name) { id name profilePicture sports socialRating }
+    searchUsersByName(name: $name) { id name profilePicture sports socialRating studentVerified }
   }
 `;
 
@@ -178,7 +178,7 @@ export default function FriendsScreen({ navigation }) {
             <View key={lookupUser.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
               <Avatar name={lookupUser.name} uri={lookupUser.profilePicture} color={colors.purple} />
               <TouchableOpacity style={{ flex: 1 }} accessibilityRole="button" onPress={() => openProfile(lookupUser.id)}>
-                <Text style={{ color: colors.ink, fontWeight: '900' }}>{lookupUser.name}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}><Text style={{ color: colors.ink, fontWeight: '900' }}>{lookupUser.name}</Text>{lookupUser.studentVerified ? <StudentBadge compact /> : null}</View>
                 <Text style={{ color: colors.muted, marginTop: 3 }}>{lookupUser.id}</Text>
               </TouchableOpacity>
               {lookupBlocker(lookupUser)
@@ -194,7 +194,7 @@ export default function FriendsScreen({ navigation }) {
             {incoming.map((request) => (
               <Card key={request.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <Avatar name={request.requester.name} uri={request.requester.profilePicture} color={colors.purple} />
-                <TouchableOpacity style={{ flex: 1 }} accessibilityRole="button" onPress={() => openProfile(request.requester.id)}><Text style={{ color: colors.ink, fontWeight: '900' }}>{request.requester.name}</Text><Text style={{ color: colors.muted, marginTop: 3 }}>Wants to connect</Text></TouchableOpacity>
+                <TouchableOpacity style={{ flex: 1 }} accessibilityRole="button" onPress={() => openProfile(request.requester.id)}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}><Text style={{ color: colors.ink, fontWeight: '900' }}>{request.requester.name}</Text>{request.requester.studentVerified ? <StudentBadge compact /> : null}</View><Text style={{ color: colors.muted, marginTop: 3 }}>Wants to connect</Text></TouchableOpacity>
                 <TouchableOpacity onPress={() => updateRequest(request.id, ACCEPT_REQUEST)}><StatusBadge label="Accept" icon="checkmark" color={colors.green} /></TouchableOpacity>
                 <TouchableOpacity onPress={() => updateRequest(request.id, DECLINE_REQUEST)}><StatusBadge label="Decline" icon="close" color={colors.coral} /></TouchableOpacity>
               </Card>
@@ -205,14 +205,14 @@ export default function FriendsScreen({ navigation }) {
         {outgoing.length > 0 ? (
           <View style={{ gap: 10 }}>
             <Text style={{ color: colors.ink, fontSize: 21, fontWeight: '900' }}>Sent requests</Text>
-            {outgoing.map((request) => <Card key={request.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Avatar name={request.recipient.name} uri={request.recipient.profilePicture} color={colors.purple} /><Text onPress={() => openProfile(request.recipient.id)} style={{ flex: 1, color: colors.ink, fontWeight: '900' }}>{request.recipient.name}</Text><StatusBadge label="Pending" icon="time-outline" color={colors.gold} /></Card>)}
+            {outgoing.map((request) => <Card key={request.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Avatar name={request.recipient.name} uri={request.recipient.profilePicture} color={colors.purple} /><View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}><Text onPress={() => openProfile(request.recipient.id)} style={{ color: colors.ink, fontWeight: '900' }}>{request.recipient.name}</Text>{request.recipient.studentVerified ? <StudentBadge compact /> : null}</View><StatusBadge label="Pending" icon="time-outline" color={colors.gold} /></Card>)}
           </View>
         ) : null}
 
         {candidates.length > 0 ? (
           <View style={{ gap: 10 }}>
             <Text style={{ color: colors.ink, fontSize: 21, fontWeight: '900' }}>People from your sessions</Text>
-            {candidates.map((candidate) => <Card key={candidate.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Avatar name={candidate.name} uri={candidate.profilePicture} color={colors.purple} /><Text onPress={() => openProfile(candidate.id)} style={{ flex: 1, color: colors.ink, fontWeight: '900' }}>{candidate.name}</Text><TouchableOpacity onPress={() => sendRequest(candidate.id)}><StatusBadge label="Add" icon="person-add-outline" color={colors.purple} /></TouchableOpacity></Card>)}
+            {candidates.map((candidate) => <Card key={candidate.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Avatar name={candidate.name} uri={candidate.profilePicture} color={colors.purple} /><View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}><Text onPress={() => openProfile(candidate.id)} style={{ color: colors.ink, fontWeight: '900' }}>{candidate.name}</Text>{candidate.studentVerified ? <StudentBadge compact /> : null}</View><TouchableOpacity onPress={() => sendRequest(candidate.id)}><StatusBadge label="Add" icon="person-add-outline" color={colors.purple} /></TouchableOpacity></Card>)}
           </View>
         ) : null}
 
@@ -231,7 +231,7 @@ export default function FriendsScreen({ navigation }) {
               <Avatar name={friend.name} uri={friend.profilePicture} color={colors.purple} size={48} />
             </TouchableOpacity>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.ink, fontWeight: '900', fontSize: 15 }}>{friend.name}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}><Text style={{ color: colors.ink, fontWeight: '900', fontSize: 15 }}>{friend.name}</Text>{friend.studentVerified ? <StudentBadge compact /> : null}</View>
               {friend.sports?.length ? (
                 <Text style={{ color: colors.muted, marginTop: 3 }}>{friend.sports.join(', ')}</Text>
               ) : null}

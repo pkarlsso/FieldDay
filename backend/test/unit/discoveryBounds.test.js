@@ -64,11 +64,17 @@ describe('discovery viewport bounds', () => {
       })),
     ];
     let capturedQuery;
+    let capturedSort;
+    let cursorClosed = false;
     const find = mock.method(Session, 'find', (query) => {
       capturedQuery = query;
       return {
-        sort() { return this; },
-        lean: async () => candidates,
+        sort(sort) { capturedSort = sort; return this; },
+        lean() { return this; },
+        cursor: () => ({
+          async *[Symbol.asyncIterator]() { yield* candidates; },
+          async close() { cursorClosed = true; },
+        }),
       };
     });
     const populate = mock.method(Session, 'populate', async (sessions) => sessions);
@@ -78,6 +84,8 @@ describe('discovery viewport bounds', () => {
         status: 'upcoming',
         filter: {
           viewportBounds: { north: 40.5, south: 40.4, east: -86.8, west: -86.9 },
+          origin: { longitude: -86.9, latitude: 40.4 },
+          maxDistanceMiles: 12501,
           minSkillLevel: 3,
         },
       }, { currentUser: viewer });
@@ -85,6 +93,8 @@ describe('discovery viewport bounds', () => {
       assert.equal(results.length, 100);
       assert.equal(results[0]._id, 'eligible-0');
       assert.equal(results[0].id, 'eligible-0');
+      assert.deepEqual(capturedSort, { createdAt: -1 });
+      assert.equal(cursorClosed, true);
       assert.deepEqual(capturedQuery.$or, [
         { visibility: { $in: ['PUBLIC', null] } },
         { host: viewer._id },
@@ -96,6 +106,101 @@ describe('discovery viewport bounds', () => {
       assert.equal(capturedQuery.$and.length, 2);
       assert.equal(capturedQuery.$and[1].locationPoint.$geoWithin.$geometry.type, 'Polygon');
       assert.equal(populate.mock.calls[0].arguments[0].length, 100);
+    } finally {
+      find.mock.restore();
+      populate.mock.restore();
+    }
+  });
+
+  it('keeps radius results nearest-first and applies skill matching before the 500-result cap', async () => {
+    const viewer = { _id: 'viewer-id', friends: [] };
+    const candidates = [
+      ...Array.from({ length: 500 }, (_, index) => ({
+        _id: `not-eligible-${index}`,
+        skillRange: '1-2',
+        locationPoint: { coordinates: [-86.9, 40.4] },
+      })),
+      ...Array.from({ length: 501 }, (_, index) => ({
+        _id: `eligible-${index}`,
+        skillRange: '3-4',
+        locationPoint: { coordinates: [-86.9, 40.4] },
+      })),
+    ];
+    let capturedQuery;
+    let sortCalled = false;
+    let cursorClosed = false;
+    const find = mock.method(Session, 'find', (query) => {
+      capturedQuery = query;
+      return {
+        sort() { sortCalled = true; return this; },
+        lean() { return this; },
+        cursor: () => ({
+          async *[Symbol.asyncIterator]() { yield* candidates; },
+          async close() { cursorClosed = true; },
+        }),
+      };
+    });
+    const populate = mock.method(Session, 'populate', async (sessions) => sessions);
+
+    try {
+      const results = await resolvers.Query.getSessions(null, {
+        status: 'upcoming',
+        filter: {
+          origin: { longitude: -86.9, latitude: 40.4 },
+          maxDistanceMiles: 12500,
+          minSkillLevel: 3,
+        },
+      }, { currentUser: viewer });
+
+      assert.equal(results.length, 500);
+      assert.equal(results[0].id, 'eligible-0');
+      assert.equal(sortCalled, false, '$near order must not be overwritten');
+      assert.equal(capturedQuery.locationPoint.$near.$maxDistance, 12500 * 1609.344);
+      assert.equal(capturedQuery.$or[0].visibility.$in[0], 'PUBLIC');
+      assert.equal(cursorClosed, true);
+      assert.equal(populate.mock.calls[0].arguments[0].length, 500);
+      await assert.rejects(resolvers.Query.getSessions(null, {
+        status: 'upcoming',
+        filter: { origin: { longitude: 0, latitude: 0 }, maxDistanceMiles: 12501 },
+      }, { currentUser: viewer }), /no more than 12500/);
+      assert.equal(find.mock.callCount(), 1, 'over-limit radii fail before querying');
+    } finally {
+      find.mock.restore();
+      populate.mock.restore();
+    }
+  });
+
+  it('keeps unlocated list discovery newest-first with the shared 500-result cap', async () => {
+    const candidates = [
+      { _id: 'not-eligible', skillRange: '1-2' },
+      ...Array.from({ length: 501 }, (_, index) => ({
+        _id: `eligible-${index}`,
+        skillRange: '3-4',
+      })),
+    ];
+    let capturedSort;
+    let cursorClosed = false;
+    const find = mock.method(Session, 'find', () => ({
+      sort(sort) { capturedSort = sort; return this; },
+      lean() { return this; },
+      cursor: () => ({
+        async *[Symbol.asyncIterator]() { yield* candidates; },
+        async close() { cursorClosed = true; },
+      }),
+    }));
+    const populate = mock.method(Session, 'populate', async (sessions) => sessions);
+
+    try {
+      const results = await resolvers.Query.getSessions(null, {
+        status: 'upcoming',
+        filter: { minSkillLevel: 3 },
+      }, { currentUser: null });
+
+      assert.equal(results.length, 500);
+      assert.equal(results[0].id, 'eligible-0');
+      assert.deepEqual(capturedSort, { createdAt: -1 });
+      assert.equal(cursorClosed, true);
+      assert.equal(populate.mock.calls[0].arguments[0].length, 500);
     } finally {
       find.mock.restore();
       populate.mock.restore();
