@@ -106,11 +106,12 @@ await runTest(harness, async () => {
   console.log('✓ Student-only sessions require a confirmed card match for creation, discovery and joining');
 
   for (const filter of [{}, ORIGIN]) {
-    assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId), 'signed out: public only');
-    assert.deepEqual(await discover(await fresh(stranger), filter), expected(pub.id, legacyId), 'stranger: public only');
-    assert.deepEqual(await discover(await fresh(friend), filter), expected(pub.id, legacyId, friendsOnly.id), 'friend: + friends-only');
-    assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id), 'invitee: + invite-only');
-    assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id), 'host: all');
+    const outsideRadius = filter.origin ? [] : [outsideViewport.id];
+    assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId, ...outsideRadius), 'signed out: public only');
+    assert.deepEqual(await discover(await fresh(stranger), filter), expected(pub.id, legacyId, ...outsideRadius), 'stranger: public only');
+    assert.deepEqual(await discover(await fresh(friend), filter), expected(pub.id, legacyId, friendsOnly.id, ...outsideRadius), 'friend: + friends-only');
+    assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id, ...outsideRadius), 'invitee: + invite-only');
+    assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id, ...outsideRadius), 'host: all');
   }
   console.log('✓ Discovery (list, radius map and viewport map) only returns sessions the caller may see');
 
