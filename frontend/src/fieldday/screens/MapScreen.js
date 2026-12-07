@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import MapView, { Callout, Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { getDiscoveryOrigin, loadDiscoverySessions } from '../discovery';
@@ -8,6 +8,7 @@ import { useSessionUpdates } from '../useSessionUpdates';
 import { colors, getSportConfig } from '../theme';
 import logger from '../../logger';
 import { graphql } from '../../api';
+import { initialMapSessions, mapSessionList, sessionListMessage } from '../mapSessionList.mjs';
 
 const useGoogleMaps = process.env.EXPO_PUBLIC_MAP_PROVIDER === 'google';
 const DEFAULT_REGION = {
@@ -47,9 +48,13 @@ const RECORD_SESSION_OPEN = 'mutation($sessionId:ID!){recordSessionOpen(sessionI
 export default function MapScreen({ navigation }) {
   const [region, setRegion] = useState(DEFAULT_REGION);
   const [loading, setLoading] = useState(true);
-  const [sessions, setSessions] = useState(DEMO_SESSIONS);
+  const [sessions, setSessions] = useState(() => initialMapSessions(useLiveData, DEMO_SESSIONS));
+  const [sessionsLoading, setSessionsLoading] = useState(useLiveData);
+  const [sessionsError, setSessionsError] = useState(false);
+  const requestId = useRef(0);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [origin, setOrigin] = useState(null);
+  const [showSessionList, setShowSessionList] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -71,7 +76,12 @@ export default function MapScreen({ navigation }) {
   }, []);
 
   const loadSessions = useCallback(() => {
-    loadDiscoverySessions({ origin }).then((data) => setSessions(data.filter(hasCoordinates).map((session) => ({
+    const currentRequest = ++requestId.current;
+    setSessionsLoading(true);
+    setSessionsError(false);
+    loadDiscoverySessions({ origin }).then((data) => {
+      if (currentRequest !== requestId.current) return;
+      setSessions(data.filter(hasCoordinates).map((session) => ({
       id: session.id,
       sport: session.sport,
       startsAt: session.startsAt,
@@ -83,14 +93,34 @@ export default function MapScreen({ navigation }) {
       participants: session.participants,
       latitude: session.locationPoint.coordinates[1],
       longitude: session.locationPoint.coordinates[0],
-    })))).catch((error) => logger.error('Could not load map sessions:', error));
+      })));
+    }).catch((error) => {
+      if (currentRequest !== requestId.current) return;
+      setSessionsError(true);
+      logger.error('Could not load map sessions:', error);
+    }).finally(() => {
+      if (currentRequest === requestId.current) setSessionsLoading(false);
+    });
   }, [origin]);
 
   useEffect(() => {
-    if (useLiveData) loadSessions();
+    if (!useLiveData) return undefined;
+    const timer = setTimeout(loadSessions, 0);
+    return () => {
+      clearTimeout(timer);
+      requestId.current += 1;
+    };
   }, [loadSessions]);
   // Keeps player counts on the markers current as people join and leave.
   useSessionUpdates(loadSessions, { enabled: useLiveData });
+
+  function openSession(sessionId) {
+    // Use the same authorized, best-effort feedback as marker callouts.
+    if (useLiveData) graphql(RECORD_SESSION_OPEN, { sessionId }).catch(() => {});
+    navigation?.navigate('SessionDetails', { sessionId });
+  }
+
+  const listMessage = sessionListMessage({ loading: sessionsLoading, error: sessionsError, count: sessions.length });
 
   return (
     <View style={styles.container}>
@@ -114,12 +144,7 @@ export default function MapScreen({ navigation }) {
             <SessionMarkerIcon sport={session.sport} selected={session.id === selectedSessionId} />
             <Callout
               tooltip
-              onPress={() => {
-                // Best-effort feedback contains no raw map click or location
-                // trail; the backend authorizes visibility before recording it.
-                graphql(RECORD_SESSION_OPEN, { sessionId: session.id }).catch(() => {});
-                navigation?.navigate('SessionDetails', { sessionId: session.id });
-              }}
+              onPress={() => openSession(session.id)}
               accessibilityLabel={`Open ${session.sport} session details`}
             >
               <View style={styles.calloutCard}>
@@ -137,6 +162,37 @@ export default function MapScreen({ navigation }) {
         ))}
       </MapView>
       {loading && <View style={styles.status}><ActivityIndicator /><Text>Finding your location</Text></View>}
+      <View style={styles.listPanel}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={showSessionList ? 'Hide session list' : 'Show session list'}
+          accessibilityState={{ expanded: showSessionList }}
+          onPress={() => setShowSessionList((current) => !current)}
+          style={styles.listToggle}
+        >
+          <Text style={styles.listToggleText}>{showSessionList ? 'Hide sessions' : sessionsLoading ? 'Show sessions' : `Show sessions (${sessions.length})`}</Text>
+        </TouchableOpacity>
+        {showSessionList ? (
+          <ScrollView style={styles.sessionList} keyboardShouldPersistTaps="handled" accessibilityLabel="Nearby sessions">
+            {listMessage ? (
+              <Text style={styles.listEmpty} accessibilityLiveRegion="polite">{listMessage}</Text>
+            ) : null}
+            {mapSessionList(sessions).map((session) => (
+              <TouchableOpacity
+                key={session.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${session.sport} at ${session.location}, ${formatSessionTime(session.startsAt)}, ${session.spotsLabel}${session.venueDetail ? `, meet at ${session.venueDetail}` : ''}`}
+                onPress={() => openSession(session.id)}
+                style={styles.listItem}
+              >
+                <Text style={styles.listTitle}>{session.sport} · {session.location}</Text>
+                <Text style={styles.calloutDetail}>{formatSessionTime(session.startsAt)} · {session.spotsLabel}</Text>
+                {session.venueDetail ? <Text style={styles.calloutDetail}>Meet at: {session.venueDetail}</Text> : null}
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -145,6 +201,13 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   map: { flex: 1 },
   status: { position: 'absolute', top: 58, alignSelf: 'center', flexDirection: 'row', gap: 8, backgroundColor: '#fff', padding: 10, borderRadius: 8 },
+  listPanel: { position: 'absolute', bottom: 16, left: 16, right: 16, backgroundColor: colors.card, borderRadius: 12, overflow: 'hidden', elevation: 4 },
+  listToggle: { padding: 14, alignItems: 'center' },
+  listToggleText: { color: colors.purple, fontWeight: '800' },
+  sessionList: { maxHeight: 240 },
+  listItem: { paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: 1, borderColor: colors.line },
+  listTitle: { color: colors.ink, fontSize: 15, fontWeight: '800' },
+  listEmpty: { color: colors.muted, padding: 14 },
   markerOuter: {
     width: 40,
     height: 40,

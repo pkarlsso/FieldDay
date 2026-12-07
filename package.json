@@ -12,7 +12,7 @@
     "sbom": "cyclonedx-npm --ignore-npm-errors --omit dev --workspace backend --workspace frontend --include-workspace-root --gather-license-texts --output-reproducible --spec-version 1.6 --output-format JSON --output-file doc/SBOM.json --validate && node scripts/complete-sbom-metadata.mjs",
     "test:logger": "node test-logger.js",
     "test:staging-target": "node --test test/assert-staging-target.test.mjs",
-    "test:unit": "node --test \"backend/test/unit/*.test.js\" test/assert-staging-target.test.mjs",
+    "test:unit": "node --test \"backend/test/unit/*.test.js\" test/assert-staging-target.test.mjs frontend/test/mapSessionList.test.mjs",
     "build": "npm run build --workspace frontend",
     "check:backend": "node scripts/check-backend.mjs",
     "check": "node scripts/check.mjs",
