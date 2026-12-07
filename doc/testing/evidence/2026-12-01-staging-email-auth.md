@@ -1,0 +1,21 @@
+# Staging SES sign-up delivery smoke — 2026-12-01
+
+**Purpose:** Verify that a staging signup initiates email verification.
+
+**Environment:** FieldDay's dedicated HTTPS staging API Gateway stage, backed
+by `fieldday-api-staging`, its separate MongoDB database, and Amazon SES in
+`us-east-2`. Staging used the normal email-verification flow and the verified
+FieldDay sender.
+
+**Execution:** Submitted one non-production signup using a controlled Gmail
+alias and a disposable test password. No password or verification code is
+stored in this record.
+
+**Observed API result:** PASS for delivery initiation. `signUp` returned
+`success: true`, `requiresTwoFactor: true`, `token: null`, and the message
+"We sent a verification code to your email." The response proves the backend
+did not issue a signed-in token or skip the verification step.
+
+**Remaining proof:** Confirm the actual inbox delivery and submit the
+one-time code through `verifyTwoFactorCode` in a user-approved follow-up.
+Then exercise password reset and Google sign-in in staging.

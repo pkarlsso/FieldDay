@@ -15,6 +15,13 @@ const typeDefs = `#graphql
     totalRatings: Int
     universityEmailVerified: Boolean!
     universityEmailVerifiedAt: String
+    # The signed-in user's student-evidence state. It never exposes an ID
+    # image, OCR text, card number, or university email address.
+    studentVerificationStatus: String
+    studentVerificationVerifiedAt: String
+    # A public badge only after the verified .edu + student-card name match.
+    # No university email, card image, OCR text, or verification date is public.
+    studentVerified: Boolean!
     friends: [User]
     # When the user's cooldown ends (FR-8): their social rating dropped below 2,
     # so they can't create or join sessions until then. Only the signed-in user
@@ -64,6 +71,8 @@ const typeDefs = `#graphql
     sportSkills: [SportSkill!]!
     socialRating: Float
     totalRatings: Int
+    # Public yes/no badge for completed student verification only.
+    studentVerified: Boolean!
   }
 
   type FriendRequest {
@@ -99,6 +108,12 @@ const typeDefs = `#graphql
   type UploadedMedia {
     id: ID!
     contentType: String!
+  }
+
+  type StudentVerificationResult {
+    success: Boolean!
+    status: String!
+    message: String!
   }
 
   enum SessionVisibility {
@@ -460,6 +475,9 @@ const typeDefs = `#graphql
     verifyTwoFactorCode(email: String!, code: String!): AuthResult!
     requestUniversityEmailVerification(email: String!): AuthResult!
     verifyUniversityEmail(code: String!): AuthResult!
+    # Processes the image in memory only. FieldDay stores the resulting status
+    # and timestamp, never the image, OCR text, or card number.
+    submitStudentIdVerification(image: String!, consent: Boolean!): StudentVerificationResult!
     requestPasswordReset(email: String!): AuthResult!
     resetPassword(email: String!, code: String!, newPassword: String!): AuthResult!
     googleSignIn(idToken: String!): AuthResult!

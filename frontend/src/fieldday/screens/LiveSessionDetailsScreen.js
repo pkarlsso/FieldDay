@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import { Card, IconButton, PrimaryButton, ScreenHeader, StatusBadge } from '../components/ui';
+import { Card, IconButton, PrimaryButton, ScreenHeader, StatusBadge, StudentBadge } from '../components/ui';
 import CooldownNotice, { isCoolingDown } from '../components/CooldownNotice';
 import { colors } from '../theme';
 import { attendanceFor, changesFrozen, commitmentWarning, formatSessionRange, hostIsAlone, formatSessionTime, joinClosed, needsNoShowCheck, playersLabel, sessionTitle, skillLabel } from '../sessionInfo';
@@ -13,7 +13,7 @@ import { CURRENT_USER_ID } from '../../config';
 
 const QUERY = `query($id:ID!){ getSession(id:$id){
   id sport startsAt endsAt location venueDetail locationPoint{coordinates} skillLevel skillRange maxParticipants status visibility
-  completedAt cancelledAt noShowDeadline participants{id name} host{id name}
+  completedAt cancelledAt noShowDeadline participants{id name studentVerified} host{id name studentVerified}
   fullOnly joinClosesAt changesFreezeAt invalidReason
   attendance{ user{id} status noShowReports } myNoShowReport{ noShows reportedAt }
   ratingEligibility{ eligible reason }
@@ -170,9 +170,10 @@ export default function LiveSessionDetailsScreen({ route, navigation }) {
               accessibilityLabel={`View ${session.host?.name}'s profile`}
               onPress={() => openProfile(session.host?.id)}
             >
-              <Text style={{ color: colors.text }}>
-                Host: <Text style={{ color: colors.purple, fontWeight: '800' }}>{session.host?.name}</Text>
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Text style={{ color: colors.text }}>Host: <Text style={{ color: colors.purple, fontWeight: '800' }}>{session.host?.name}</Text></Text>
+                {session.host?.studentVerified ? <StudentBadge compact /> : null}
+              </View>
             </TouchableOpacity>
           )}
         </Card>
@@ -287,9 +288,12 @@ export default function LiveSessionDetailsScreen({ route, navigation }) {
                 onPress={() => openProfile(user.id)}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 8, minHeight: 32 }}
               >
-                <Text style={{ color: isMe ? colors.text : colors.purple, fontWeight: isMe ? '400' : '800', flex: 1 }}>
-                  {isMe ? 'You' : user.name}{user.id === session.host?.id ? ' (host)' : ''}
-                </Text>
+                <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text style={{ color: isMe ? colors.text : colors.purple, fontWeight: isMe ? '400' : '800' }}>
+                    {isMe ? 'You' : user.name}{user.id === session.host?.id ? ' (host)' : ''}
+                  </Text>
+                  {user.studentVerified ? <StudentBadge compact /> : null}
+                </View>
                 {attendance?.status === 'NO_SHOW' ? (
                   <StatusBadge label="No-show" icon="close-circle" color={colors.coral} />
                 ) : null}
