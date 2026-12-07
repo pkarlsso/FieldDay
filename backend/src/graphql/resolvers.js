@@ -17,6 +17,7 @@ import { RESET_CODE_TTL_MS } from '../utils/passwordReset.js';
 import { createNotification, getPreferences } from '../utils/notifications.js';
 import { createMediaLoader, storeChatImage, storeProfilePhoto, toDataUri } from '../utils/media.js';
 import { VISIBILITIES, canViewSession, visibleSessionsFilter, visibilityOf } from '../utils/sessionAccess.js';
+import { collectDiscoveryResults } from '../utils/collectDiscoveryResults.js';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../services/recommendations.js';
 import {
   bestEffort as bestEffortGorse,
@@ -81,6 +82,11 @@ const MAX_INVITEES = 49;
 const DEFAULT_DISCOVERY_RADIUS_MILES = 25;
 const MILES_TO_METERS = 1609.344;
 const SESSION_LIMITS = { sport: 30, location: 255, venueDetail: 160, minParticipants: 2, maxParticipants: 50 };
+// A radius is intentionally bounded even when someone elects to search far
+// from home. 12,500 miles covers the whole globe without accepting malformed
+// or accidentally unbounded geo queries.
+const MAX_DISCOVERY_RADIUS_MILES = 12500;
+const MAX_DISCOVERY_RESULTS = 500;
 // Maps the host's 1-3 skill level onto the 1-5 scale that discovery filters
 // use, matching Explore's Beginner / Intermediate / Advanced options.
 const SKILL_LEVEL_RANGES = { 1: { min: 1, max: 2 }, 2: { min: 2, max: 4 }, 3: { min: 4, max: 5 } };
@@ -733,8 +739,10 @@ function validateDiscoveryFilter(filter = {}) {
     }
   }
   if (normalized.maxDistanceMiles !== undefined
-    && (!Number.isFinite(normalized.maxDistanceMiles) || normalized.maxDistanceMiles <= 0)) {
-    throw new Error('maxDistanceMiles must be greater than zero');
+    && (!Number.isFinite(normalized.maxDistanceMiles)
+      || normalized.maxDistanceMiles <= 0
+      || normalized.maxDistanceMiles > MAX_DISCOVERY_RADIUS_MILES)) {
+    throw new Error(`maxDistanceMiles must be greater than zero and no more than ${MAX_DISCOVERY_RADIUS_MILES}`);
   }
   if (normalized.maxDistanceMiles !== undefined && !normalized.origin) {
     throw new Error('origin is required when maxDistanceMiles is provided');
@@ -1032,12 +1040,14 @@ const resolvers = {
 
     getSessions: async (_, { status, filter: input }, context) => {
       const { query, filter } = discoveryQuery(status, input, context.currentUser);
-      const sessions = await Session.find(query)
-        .populate('participants')
-        .populate('host')
-        .sort({ createdAt: -1 });
+      const candidates = Session.find(query);
+      // MongoDB's $near already orders by distance. Sorting again would put
+      // the newest sessions first, even when they are hundreds of miles away.
+      if (!filter.origin) candidates.sort({ createdAt: -1 });
+      const cursor = candidates.cursor();
+      const sessions = await collectDiscoveryResults(cursor, (session) => skillRangeMatches(session, filter), MAX_DISCOVERY_RESULTS);
+      await Session.populate(sessions, ['participants', 'host']);
       return sessions
-        .filter((session) => skillRangeMatches(session, filter))
         .map((session) => {
           session._distanceMiles = distanceMiles(session, filter.origin);
           return session;
