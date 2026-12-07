@@ -20,13 +20,13 @@
 
 | Step | Action | Expected result | Actual result | Pass/Fail |
 | --- | --- | --- | --- | --- |
-| 1 | On Forgot Password, submit with the email field empty. | The app rejects the input locally and displays an email validation message without requesting a reset code. | Displayed `Please enter a valid email address.` No request was sent. | Pass |
-| 2 | On Create Account, submit with the email field empty. | The app rejects the input locally and displays an email validation message without checking the backend. | Displayed `Please enter a valid email address.` No request was sent. | Pass |
-| 3 | On Log In, submit with email and password empty. | The app rejects the input locally and asks for both values without attempting sign-in. | Displayed `Please enter your email and password.` No request was sent. | Pass |
+| 1 | On Forgot Password, submit with the email field empty. | The app rejects the input locally and displays an email validation message without requesting a reset code. | Displayed `Please enter a valid email address.` The tested handler returns before `graphql()`; runtime request traffic was not captured. | Pass |
+| 2 | On Create Account, submit with the email field empty. | The app rejects the input locally and displays an email validation message without checking the backend. | Displayed `Please enter a valid email address.` The tested handler returns before `graphql()`; runtime request traffic was not captured. | Pass |
+| 3 | On Log In, submit with email and password empty. | The app rejects the input locally and asks for both values without attempting sign-in. | Displayed `Please enter your email and password.` The tested handler returns before `graphql()`; runtime request traffic was not captured. | Pass |
 | 4 | Complete email sign-up, email verification, sign-in, and two-factor verification with an isolated test account. | Account creation and verification complete, then the app opens an authenticated screen. | Not run. No isolated account/email test sink was available. | Blocked |
 | 5 | Request a password-reset code, reset the password, and sign in with the new password. | A reset code is received, accepted once, and the new password works. | Not run. The configured app endpoint is shared and the available backend URI is not an isolated test database; no reset email was sent. | Blocked |
 | 6 | Verify Android Google sign-in configuration and complete native sign-in. | The Android OAuth client is configured and an account can sign in on this native build. | Not run. No Android client ID was configured and the Google button was not rendered. | Blocked |
-| 7 | Create and discover a session, join and leave it, then cancel a hosted session. | Session state and roster changes match each action on Android. | Not run. These actions require an authenticated test user and isolated backend; neither was available. | Blocked |
+| 7 | User A creates a public session; user B discovers and joins it, then leaves; user A cancels it. Check the roster from both accounts after the join and leave. | Both accounts see the same roster after each membership change, and the cancelled session is no longer discoverable to user B. | Not run. Two test accounts and an isolated backend were unavailable; no session actions were run. | Blocked |
 
 ## Evidence
 
@@ -35,6 +35,8 @@
 - [Invalid/empty reset email validation](evidence/2026-12-05-android-502-invalid-reset-email.png)
 
 The screenshots contain no account data or credentials. This is a partial run: the three client-side validation checks passed, but the positive authentication and session lifecycle flows remain unverified.
+
+After the run, the authentication handlers at tested commit `9550aef` were inspected and confirmed to return before calling `graphql()` for these invalid inputs. No device network capture, application-log check, or backend request counter was used, so request absence was inferred from the client code path and was not independently measured.
 
 Supplemental regression check: `npm run test:unit` passed all 47 tests across 11 suites. This database-free suite does not replace the blocked Android flows above.
 
