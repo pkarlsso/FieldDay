@@ -12,6 +12,13 @@ An issue assignee is not automatically the owner of an inventory test; the
 team needs to confirm each assignment or approve retirement of obsolete tests.
 No test below is claimed to have passed or to have been retired by this audit.
 
+**Later inventory update:** [PR #606](https://github.com/pkarlsso/FieldDay/pull/606)
+updated the inventory after this audit. The table below records the earlier
+snapshot, not the current set of unassigned rows. Consult the
+[verification test inventory](verification-test-inventory.md) for the latest
+owners, retirement decisions, and evidence. An owner in the current inventory
+does not by itself establish that a test was executed or passed.
+
 | Inventory rows | Related work | Decision needed |
 | --- | --- | --- |
 | TC-FR9-01, TC-FR9-02, TC-FR9-03, TC-FR9-04 | [#550: real-device push timing](https://github.com/pkarlsso/FieldDay/issues/550) | Confirm the notification requirements, scope, and a willing owner for each row. |
@@ -29,8 +36,8 @@ No test below is claimed to have passed or to have been retired by this audit.
   snapshot, not a guarantee of current status.
 - [ ] Agree on a named owner for each retained test, or record an approved
   reason and replacement coverage for each retired test.
-- [ ] Update the actual inventory rows and coordinate with PR #468 to avoid
-  overlapping edits.
+- [ ] Verify the current inventory rows and coordinate any further edits with
+  the team; PR #468 has since merged.
 - [ ] Review the inventory again and confirm no test remains silently ownerless.
 
 Rows that need devices, participants, credentials, or external resources remain
