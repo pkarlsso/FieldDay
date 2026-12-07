@@ -87,6 +87,20 @@ export function Stat({ value, label, color = colors.purple, labelColor = colors.
   );
 }
 
+// A compact, public-only marker. It is deliberately driven by the backend's
+// boolean `studentVerified`, never by a university email or ID-document data.
+export function StudentBadge({ compact = false }) {
+  return (
+    <View
+      accessibilityLabel="Verified student"
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.purpleSoft, borderRadius: 999, paddingHorizontal: compact ? 5 : 8, paddingVertical: compact ? 4 : 5 }}
+    >
+      <Ionicons name="school" size={compact ? 13 : 15} color={colors.purple} />
+      {compact ? null : <Text style={{ color: colors.purple, fontWeight: '900', fontSize: 12 }}>Verified student</Text>}
+    </View>
+  );
+}
+
 export function PrimaryButton({ label, onPress, variant = 'primary', disabled, icon }) {
   const primary = variant === 'primary';
   const destructive = variant === 'destructive';
