@@ -28,7 +28,16 @@ const unfriend = (a, b) => Promise.all([
 ]);
 
 await runTest(harness, async () => {
-  const [host, friend, invitee, stranger, latecomer] = await createUsers(['host', 'friend', 'invitee', 'stranger', 'latecomer']);
+  const [host, friend, invitee, stranger, latecomer, studentHost, confirmedStudent, emailOnlyStudent] = await createUsers([
+    'host', 'friend', 'invitee', 'stranger', 'latecomer', 'student-host', 'confirmed-student', 'email-only-student'
+  ]);
+  await User.updateOne({ _id: confirmedStudent._id }, {
+    $set: { universityEmailVerified: true, studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED' }
+  });
+  await User.updateOne({ _id: studentHost._id }, {
+    $set: { universityEmailVerified: true, studentVerificationStatus: 'EMAIL_AND_CARD_MATCHED' }
+  });
+  await User.updateOne({ _id: emailOnlyStudent._id }, { $set: { universityEmailVerified: true } });
   await befriend(host, friend);
 
   // ---- Creating sessions ---------------------------------------------------
@@ -63,6 +72,22 @@ await runTest(harness, async () => {
   const discover = async (user, filter = {}) => (await ok(DISCOVER, { f: filter }, user)).getSessions
     .map((s) => s.id).filter((id) => ours.has(id)).sort();
   const expected = (...ids) => ids.sort();
+
+  // ---- student-only visibility --------------------------------------------
+  await fails(CREATE, {
+    i: sessionInput({ visibility: 'STUDENT_ONLY' })
+  }, await fresh(emailOnlyStudent), 'Confirm your student status');
+  const studentOnly = (await ok(CREATE, {
+    i: sessionInput({ visibility: 'STUDENT_ONLY' })
+  }, await fresh(studentHost))).createSession;
+  ours.add(studentOnly.id);
+  await fails(GET, { id: studentOnly.id }, await fresh(stranger), 'Session not found');
+  await fails(JOIN, { s: studentOnly.id }, await fresh(stranger), 'Session not found');
+  assert.ok((await discover(await fresh(confirmedStudent))).includes(studentOnly.id), 'confirmed students can discover student-only sessions');
+  assert.ok(!(await discover(await fresh(emailOnlyStudent))).includes(studentOnly.id), 'a verified inbox alone is not enough');
+  assert.ok(!(await discover(await fresh(stranger))).includes(studentOnly.id), 'unverified users cannot discover student-only sessions');
+  await ok(JOIN, { s: studentOnly.id }, await fresh(confirmedStudent));
+  console.log('✓ Student-only sessions require a confirmed card match for creation, discovery and joining');
 
   for (const filter of [{}, ORIGIN]) {
     assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId), 'signed out: public only');
