@@ -81,6 +81,14 @@ await runTest(harness, async () => {
     assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id), `invitee ${mode}: + invite-only`);
     assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id), `host ${mode}: all`);
   }
+  const outsideViewport = (await ok(CREATE, {
+    i: sessionInput({ locationPoint: { longitude: -86.7, latitude: 40.4259 } })
+  }, await fresh(host))).createSession;
+  ours.add(outsideViewport.id);
+  assert.deepEqual(await discover(await fresh(stranger), VIEWPORT), expected(pub.id, legacyId), 'sessions outside the viewport are excluded');
+  const shiftedViewport = { viewportBounds: { north: 40.45, south: 40.4, east: -86.65, west: -86.75 } };
+  assert.deepEqual(await discover(await fresh(stranger), shiftedViewport), expected(outsideViewport.id), 'changing the viewport discovers the outside session');
+
   // ---- student-only visibility --------------------------------------------
   await fails(CREATE, {
     i: sessionInput({ visibility: 'STUDENT_ONLY' })
