@@ -23,7 +23,7 @@
     "express": "^5.3.0",
     "google-auth-library": "^11.3.2",
     "graphql": "^16.10.0",
-    "mongoose": "^9.11.4",
+    "mongoose": "^9.13.3",
     "nodemailer": "^10.3.1",
     "socket.io": "^4.8.4",
     "tesseract.js": "^7.0.0",
