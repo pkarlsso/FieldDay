@@ -17,6 +17,7 @@ const LEAVE = 'mutation($s:ID!){leaveSession(sessionId:$s){id}}';
 const INVITE = 'mutation($s:ID!,$u:[ID!]!){inviteToSession(sessionId:$s,userIds:$u){id invitees{id}}}';
 const UNINVITE = 'mutation($s:ID!,$u:ID!){uninviteFromSession(sessionId:$s,userId:$u){id invitees{id}}}';
 const ORIGIN = { origin: { longitude: -86.9147, latitude: 40.4259 }, maxDistanceMiles: 5 };
+const VIEWPORT = { viewportBounds: { north: 40.45, south: 40.4, east: -86.88, west: -86.95 } };
 
 const befriend = (a, b) => Promise.all([
   User.updateOne({ _id: a._id }, { $addToSet: { friends: b._id } }),
@@ -73,6 +74,21 @@ await runTest(harness, async () => {
     .map((s) => s.id).filter((id) => ours.has(id)).sort();
   const expected = (...ids) => ids.sort();
 
+  for (const [mode, filter] of [['list', {}], ['radius map', ORIGIN], ['viewport map', VIEWPORT]]) {
+    assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId), `signed out ${mode}: public only`);
+    assert.deepEqual(await discover(await fresh(stranger), filter), expected(pub.id, legacyId), `stranger ${mode}: public only`);
+    assert.deepEqual(await discover(await fresh(friend), filter), expected(pub.id, legacyId, friendsOnly.id), `friend ${mode}: + friends-only`);
+    assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id), `invitee ${mode}: + invite-only`);
+    assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id), `host ${mode}: all`);
+  }
+  const outsideViewport = (await ok(CREATE, {
+    i: sessionInput({ locationPoint: { longitude: -86.7, latitude: 40.4259 } })
+  }, await fresh(host))).createSession;
+  ours.add(outsideViewport.id);
+  assert.deepEqual(await discover(await fresh(stranger), VIEWPORT), expected(pub.id, legacyId), 'sessions outside the viewport are excluded');
+  const shiftedViewport = { viewportBounds: { north: 40.45, south: 40.4, east: -86.65, west: -86.75 } };
+  assert.deepEqual(await discover(await fresh(stranger), shiftedViewport), expected(outsideViewport.id), 'changing the viewport discovers the outside session');
+
   // ---- student-only visibility --------------------------------------------
   await fails(CREATE, {
     i: sessionInput({ visibility: 'STUDENT_ONLY' })
@@ -90,13 +106,19 @@ await runTest(harness, async () => {
   console.log('✓ Student-only sessions require a confirmed card match for creation, discovery and joining');
 
   for (const filter of [{}, ORIGIN]) {
-    assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId), 'signed out: public only');
-    assert.deepEqual(await discover(await fresh(stranger), filter), expected(pub.id, legacyId), 'stranger: public only');
-    assert.deepEqual(await discover(await fresh(friend), filter), expected(pub.id, legacyId, friendsOnly.id), 'friend: + friends-only');
-    assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id), 'invitee: + invite-only');
-    assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id), 'host: all');
+    const outsideRadius = filter.origin ? [] : [outsideViewport.id];
+    assert.deepEqual(await discover(null, filter), expected(pub.id, legacyId, ...outsideRadius), 'signed out: public only');
+    assert.deepEqual(await discover(await fresh(stranger), filter), expected(pub.id, legacyId, ...outsideRadius), 'stranger: public only');
+    assert.deepEqual(await discover(await fresh(friend), filter), expected(pub.id, legacyId, friendsOnly.id, ...outsideRadius), 'friend: + friends-only');
+    assert.deepEqual(await discover(await fresh(invitee), filter), expected(pub.id, legacyId, inviteOnly.id, ...outsideRadius), 'invitee: + invite-only');
+    assert.deepEqual(await discover(await fresh(host), filter), expected(pub.id, legacyId, friendsOnly.id, inviteOnly.id, ...outsideRadius), 'host: all');
   }
-  console.log('✓ Discovery (list and map radius search) only returns sessions the caller may see');
+  console.log('✓ Discovery (list, radius map and viewport map) only returns sessions the caller may see');
+
+  await fails(DISCOVER, { f: { viewportBounds: { north: 40.4, south: 40.5, east: -86.8, west: -87 } } }, await fresh(stranger), 'north must be greater than south');
+  await fails(DISCOVER, { f: { viewportBounds: { north: 40.5, south: 40.4, east: 181, west: -87 } } }, await fresh(stranger), 'longitude must be between -180 and 180');
+  await fails(DISCOVER, { f: { viewportBounds: { north: 42, south: 40, east: -84, west: -87 } } }, await fresh(stranger), 'diagonal must not exceed 100 miles');
+  console.log('✓ Viewport discovery rejects reversed, out-of-range and oversized bounds');
 
   await fails(GET, { id: friendsOnly.id }, await fresh(stranger), 'Session not found');
   await fails(GET, { id: inviteOnly.id }, await fresh(stranger), 'Session not found');
@@ -125,10 +147,10 @@ await runTest(harness, async () => {
   await fails(JOIN, { s: inviteOnly.id }, await fresh(latecomer), 'Session not found');
   const invited = (await ok(INVITE, { s: inviteOnly.id, u: [idOf(latecomer)] }, await fresh(host))).inviteToSession;
   assert.deepEqual(invited.invitees.map((u) => u.id).sort(), [idOf(invitee), idOf(latecomer)].sort());
-  assert.deepEqual(await discover(await fresh(latecomer)), expected(pub.id, legacyId, inviteOnly.id), 'a new invite shows up in discovery');
+  assert.deepEqual(await discover(await fresh(latecomer)), expected(pub.id, legacyId, outsideViewport.id, inviteOnly.id), 'a new invite shows up in discovery');
 
   await ok(UNINVITE, { s: inviteOnly.id, u: idOf(latecomer) }, await fresh(host));
-  assert.deepEqual(await discover(await fresh(latecomer)), expected(pub.id, legacyId), 'removing an invite hides the session again');
+  assert.deepEqual(await discover(await fresh(latecomer)), expected(pub.id, legacyId, outsideViewport.id), 'removing an invite hides the session again');
   await fails(JOIN, { s: inviteOnly.id }, await fresh(latecomer), 'Session not found');
 
   await ok(UNINVITE, { s: inviteOnly.id, u: idOf(invitee) }, await fresh(host));

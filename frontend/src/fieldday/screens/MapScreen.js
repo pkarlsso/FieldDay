@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import MapView, { Callout, Marker, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -8,6 +8,12 @@ import { useSessionUpdates } from '../useSessionUpdates';
 import { colors, getSportConfig } from '../theme';
 import logger from '../../logger';
 import { graphql } from '../../api';
+import {
+  isOversizedViewportError,
+  MAP_VIEWPORT_SEARCH_DEBOUNCE_MS,
+  regionToViewportBounds,
+  viewportSearchFilter,
+} from '../mapViewport';
 
 const useGoogleMaps = process.env.EXPO_PUBLIC_MAP_PROVIDER === 'google';
 const DEFAULT_REGION = {
@@ -44,51 +50,124 @@ function hasCoordinates(session) {
 
 const RECORD_SESSION_OPEN = 'mutation($sessionId:ID!){recordSessionOpen(sessionId:$sessionId)}';
 
-export default function MapScreen({ navigation }) {
+export default function MapScreen({ navigation, filter }) {
   const [region, setRegion] = useState(DEFAULT_REGION);
   const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [viewportTooBroad, setViewportTooBroad] = useState(false);
   const [sessions, setSessions] = useState(DEMO_SESSIONS);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
-  const [origin, setOrigin] = useState(null);
+  const regionRef = useRef(DEFAULT_REGION);
+  const locationReadyRef = useRef(false);
+  const activeBoundsRef = useRef(null);
+  const debounceTimerRef = useRef(null);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     let mounted = true;
     async function locateUser() {
       const location = await getDiscoveryOrigin();
-      if (location) {
-        if (mounted) {
-          setOrigin(location);
-          setRegion({ ...DEFAULT_REGION, latitude: location.latitude, longitude: location.longitude });
-        }
-      }
-      if (mounted) setLoading(false);
+      if (!mounted) return;
+      const nextRegion = location
+        ? { ...DEFAULT_REGION, latitude: location.latitude, longitude: location.longitude }
+        : DEFAULT_REGION;
+      regionRef.current = nextRegion;
+      setRegion(nextRegion);
+      locationReadyRef.current = true;
+      setLoading(false);
     }
     locateUser().catch((error) => {
       logger.warn('Could not determine map location:', error);
-      if (mounted) setLoading(false);
+      if (mounted) {
+        locationReadyRef.current = true;
+        setLoading(false);
+      }
     });
     return () => { mounted = false; };
   }, []);
 
+  const fetchViewport = useCallback(async (bounds, requestId) => {
+    setSearching(true);
+    setSearchError('');
+    setViewportTooBroad(false);
+    try {
+      const data = await loadDiscoverySessions(viewportSearchFilter(filter, bounds));
+      if (requestId !== requestIdRef.current) return;
+      setSessions(data.filter(hasCoordinates).map((session) => ({
+        id: session.id,
+        sport: session.sport,
+        startsAt: session.startsAt,
+        location: session.location,
+        venueDetail: session.venueDetail,
+        skillLevel: session.skillLevel,
+        skillRange: session.skillRange,
+        maxParticipants: session.maxParticipants,
+        participants: session.participants,
+        latitude: session.locationPoint.coordinates[1],
+        longitude: session.locationPoint.coordinates[0],
+      })));
+    } catch (error) {
+      if (requestId !== requestIdRef.current) return;
+      if (isOversizedViewportError(error)) {
+        activeBoundsRef.current = null;
+        setSessions([]);
+        setViewportTooBroad(true);
+      } else {
+        setSessions([]);
+        setSearchError(error.message || 'Could not load sessions for this map area.');
+        logger.error('Could not load map sessions:', error);
+      }
+    } finally {
+      if (requestId === requestIdRef.current) setSearching(false);
+    }
+  }, [filter]);
+
+  const scheduleViewportSearch = useCallback((nextRegion) => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    const requestId = ++requestIdRef.current;
+    const bounds = regionToViewportBounds(nextRegion);
+    activeBoundsRef.current = bounds;
+    setSearchError('');
+    setViewportTooBroad(false);
+    if (!bounds) {
+      setSearching(false);
+      const isFullWorld = Number.isFinite(nextRegion?.longitudeDelta) && Math.abs(nextRegion.longitudeDelta) >= 360;
+      setViewportTooBroad(isFullWorld);
+      setSearchError(isFullWorld ? '' : 'Unable to read the visible map area.');
+      if (isFullWorld) setSessions([]);
+      return;
+    }
+    if (useLiveData) {
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        fetchViewport(bounds, requestId);
+      }, MAP_VIEWPORT_SEARCH_DEBOUNCE_MS);
+    }
+  }, [fetchViewport]);
+
   const loadSessions = useCallback(() => {
-    loadDiscoverySessions({ origin }).then((data) => setSessions(data.filter(hasCoordinates).map((session) => ({
-      id: session.id,
-      sport: session.sport,
-      startsAt: session.startsAt,
-      location: session.location,
-      venueDetail: session.venueDetail,
-      skillLevel: session.skillLevel,
-      skillRange: session.skillRange,
-      maxParticipants: session.maxParticipants,
-      participants: session.participants,
-      latitude: session.locationPoint.coordinates[1],
-      longitude: session.locationPoint.coordinates[0],
-    })))).catch((error) => logger.error('Could not load map sessions:', error));
-  }, [origin]);
+    if (!useLiveData || !activeBoundsRef.current) return;
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = null;
+    fetchViewport(activeBoundsRef.current, ++requestIdRef.current);
+  }, [fetchViewport]);
 
   useEffect(() => {
-    if (useLiveData) loadSessions();
-  }, [loadSessions]);
+    if (!loading) scheduleViewportSearch(regionRef.current);
+  }, [loading, scheduleViewportSearch]);
+
+  useEffect(() => () => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    requestIdRef.current += 1;
+  }, []);
+
+  const onRegionChangeComplete = useCallback((nextRegion) => {
+    regionRef.current = nextRegion;
+    setRegion(nextRegion);
+    if (locationReadyRef.current) scheduleViewportSearch(nextRegion);
+  }, [scheduleViewportSearch]);
+
   // Keeps player counts on the markers current as people join and leave.
   useSessionUpdates(loadSessions, { enabled: useLiveData });
 
@@ -97,6 +176,7 @@ export default function MapScreen({ navigation }) {
       <MapView
         style={styles.map}
         region={region}
+        onRegionChangeComplete={onRegionChangeComplete}
         provider={Platform.OS === 'ios' && useGoogleMaps ? PROVIDER_GOOGLE : undefined}
         showsUserLocation
         showsMyLocationButton
@@ -136,7 +216,12 @@ export default function MapScreen({ navigation }) {
           </Marker>
         ))}
       </MapView>
-      {loading && <View style={styles.status}><ActivityIndicator /><Text>Finding your location</Text></View>}
+      {(loading || searching || searchError || viewportTooBroad) && <View style={styles.status} accessibilityLiveRegion="polite">
+        {(loading || searching) && <ActivityIndicator />}
+        <Text style={viewportTooBroad ? styles.statusWarning : searchError ? styles.statusError : undefined}>
+          {loading ? 'Finding your location' : searching ? 'Searching this area' : viewportTooBroad ? 'Zoom in to search this area.' : searchError}
+        </Text>
+      </View>}
     </View>
   );
 }
@@ -145,6 +230,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   map: { flex: 1 },
   status: { position: 'absolute', top: 58, alignSelf: 'center', flexDirection: 'row', gap: 8, backgroundColor: '#fff', padding: 10, borderRadius: 8 },
+  statusWarning: { color: '#9a3412', fontWeight: '700' },
+  statusError: { color: '#b91c1c', fontWeight: '700' },
   markerOuter: {
     width: 40,
     height: 40,
