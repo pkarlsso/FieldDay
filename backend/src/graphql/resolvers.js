@@ -1115,7 +1115,7 @@ const resolvers = {
           session,
         ]));
         const selected = rankedIds.map((id) => byGorseId.get(id)).filter(Boolean);
-        const ranked = explainGorseSessions(selected, scored, limit);
+        const ranked = explainGorseSessions(selected, scored, user, limit);
         if (ranked.length) {
           await recordRecommendationReads(user, ranked.map(({ session }) => session));
         }

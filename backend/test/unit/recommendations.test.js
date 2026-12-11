@@ -1,7 +1,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { recommendSessions, explainGorseSessions, recommendationQuery, validateRecommendationOptions } from '../../src/services/recommendations.js';
-import { gorseId, hasGorseJoins, removeJoin, toGorseItem, toGorseUser } from '../../src/services/gorse.js';
+import { gorseId, hasGorseJoins, recommendedSessionIds, removeJoin, toGorseItem, toGorseUser } from '../../src/services/gorse.js';
 
 test('cancelled sessions are hidden from Gorse', () => {
   const session = { _id: 'cancelled', sport: 'Tennis', status: 'cancelled', startsAt: new Date(Date.now() + 86400000) };
@@ -88,12 +88,52 @@ test('new users use the profile fallback until they have a join signal', async (
 test('Gorse selections outside the fallback top results retain their explanations', () => {
   const user = { sportSkills: [{ sport: 'Basketball', skillLevel: 2 }] };
   const sessions = Array.from({ length: 6 }, (_, i) => ({
-    _id: String(i), sport: i === 5 ? 'Tennis' : 'Basketball',
-    startsAt: new Date(Date.now() + 86400000), skillLevel: 2, maxParticipants: 5, participants: [],
+    _id: String(i), sport: 'Basketball',
+    startsAt: new Date(Date.now() + (i + 1) * 3600000), skillLevel: 2, maxParticipants: 5, participants: [],
   }));
   const scored = recommendSessions(sessions, user, null, sessions.length);
   assert.ok(!scored.slice(0, 5).some((entry) => entry.session._id === '5'));
-  const [result] = explainGorseSessions([sessions[5]], scored, 1);
+  const [result] = explainGorseSessions([sessions[5]], scored, user, 1);
   assert.ok(result.reasons.includes('Has open spots'));
   assert.ok(result.reasons.includes('Ranked by Gorse'));
+});
+
+test('Gorse ranks candidates once and FieldDay accepts any preferred sport', async (t) => {
+  const previous = { ...process.env };
+  process.env.GORSE_BASE_URL = 'http://localhost:8088';
+  process.env.GORSE_ID_SECRET = 'test-secret';
+  t.after(() => { process.env = previous; });
+  const sessions = ['Tennis', ' volleyball ', 'Basketball'].map((sport, i) => ({
+    _id: String(i), sport, startsAt: new Date(Date.now() + 86400000), maxParticipants: 5,
+  }));
+  const ids = sessions.map(({ _id }) => gorseId('session', _id, 'test-secret'));
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (url) => ({
+    ok: true,
+    status: 200,
+    json: async () => new URL(url).searchParams.getAll('category').length > 1 ? [] : ids,
+  }));
+  const user = {
+    _id: 'user',
+    sportSkills: [{ sport: 'Basketball', skillLevel: 3 }, { sport: 'Volleyball', skillLevel: 3 }],
+  };
+  assert.deepEqual(await recommendedSessionIds(user, 300), ids);
+  assert.equal(fetchMock.mock.callCount(), 1);
+  const params = new URL(fetchMock.mock.calls[0].arguments[0]).searchParams;
+  assert.deepEqual(params.getAll('category'), []);
+  assert.equal(params.get('n'), '300');
+
+  const scored = recommendSessions(sessions, user, null, sessions.length);
+  const ranked = explainGorseSessions(sessions, scored, user, 2);
+  assert.deepEqual(ranked.map(({ session }) => session._id), ['1', '2']);
+  assert.ok(ranked.every(({ reasons }) => reasons.includes('Ranked by Gorse')));
+
+  const oneSport = { _id: user._id, sports: ['Basketball'] };
+  await recommendedSessionIds(oneSport);
+  assert.deepEqual(new URL(fetchMock.mock.calls[1].arguments[0]).searchParams.getAll('category'), ['Basketball']);
+  assert.deepEqual(explainGorseSessions(sessions, scored, oneSport, 3).map(({ session }) => session._id), ['2']);
+
+  const noSports = { _id: user._id };
+  await recommendedSessionIds(noSports);
+  assert.deepEqual(new URL(fetchMock.mock.calls[2].arguments[0]).searchParams.getAll('category'), []);
+  assert.deepEqual(explainGorseSessions(sessions, scored, noSports, 3).map(({ session }) => session._id), ['0', '1', '2']);
 });
