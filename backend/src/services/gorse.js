@@ -160,12 +160,10 @@ async function recommendedSessionIds(user, limit = 50) {
   const config = gorseConfig();
   if (!config) return null;
   const params = new URLSearchParams({ n: String(limit) });
-  const sports = (user.sportSkills?.length
-    ? user.sportSkills.map(({ sport }) => sport)
-    : user.sports || []);
-  for (const sport of new Set(sports.map((value) => String(value).trim()).filter(Boolean))) {
-    params.append('category', sport);
-  }
+  const { Labels: sports } = toGorseUser(user, config.idSecret);
+  // Gorse requires every requested category. Each session only has one.
+  // Apply multi-sport preferences locally after Gorse ranks the results.
+  if (sports.length === 1) params.set('category', sports[0]);
   const records = await gorseRequest(
     `/api/recommend/${encodeURIComponent(gorseId('user', user._id, config.idSecret))}?${params}`,
     { config },

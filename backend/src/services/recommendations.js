@@ -94,9 +94,13 @@ function recommendSessions(sessions, user, origin, limit) {
     .slice(0, limit);
 }
 
-function explainGorseSessions(sessions, scored, limit) {
+function explainGorseSessions(sessions, scored, user, limit) {
   const byId = new Map(scored.map((entry) => [String(entry.session._id), entry]));
-  return sessions.slice(0, limit).map((session) => {
+  const sports = new Set(userSportSkills(user).map(({ sport }) => normalizedSport(sport)).filter(Boolean));
+  const matches = sports.size
+    ? sessions.filter((session) => sports.has(normalizedSport(session.sport)))
+    : sessions;
+  return matches.slice(0, limit).map((session) => {
     const entry = byId.get(String(session._id));
     if (!entry) throw new Error('Gorse result was not an eligible scored session');
     return { ...entry, reasons: [...entry.reasons, 'Ranked by Gorse'] };
