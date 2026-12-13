@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import MapView, { Callout, Marker, PROVIDER_GOOGLE } from 'react-native-maps';
+import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { getDiscoveryOrigin, loadDiscoverySessions } from '../discovery';
 import { formatSessionTime, playersLabel, skillLabel } from '../sessionInfo';
 import { useSessionUpdates } from '../useSessionUpdates';
 import { colors, getSportConfig } from '../theme';
 import logger from '../../logger';
-import { graphql } from '../../api';
 import {
+  groupSessionsByMapPoint,
   isOversizedViewportError,
   MAP_VIEWPORT_SEARCH_DEBOUNCE_MS,
   regionToViewportBounds,
@@ -26,6 +26,7 @@ const DEMO_SESSIONS = [
   { id: 's1', sport: 'Pickleball', startsAt: '2026-04-12T18:00:00', location: 'Hildegard Park', latitude: 40.4237, longitude: -86.9212 },
   { id: 's2', sport: 'Soccer', startsAt: '2026-04-12T17:30:00', location: 'Central Field', latitude: 40.431, longitude: -86.915 },
   { id: 's3', sport: 'Basketball', startsAt: '2026-04-13T19:00:00', location: 'Co-Rec Courts', latitude: 40.428, longitude: -86.921 },
+  { id: 's8', sport: 'Volleyball', startsAt: '2026-04-13T20:00:00', location: 'Co-Rec Courts', latitude: 40.428, longitude: -86.921 },
   { id: 's4', sport: 'Tennis', startsAt: '2026-04-18T10:00:00', location: 'Riverside Courts', latitude: 40.419, longitude: -86.907 },
   { id: 's5', sport: 'Volleyball', startsAt: '2026-04-12T20:15:00', location: 'Third Street Courts', latitude: 40.426, longitude: -86.93 },
   { id: 's6', sport: 'Running', startsAt: '2026-04-16T18:30:00', location: 'Discovery Park Loop', latitude: 40.438, longitude: -86.912 },
@@ -33,12 +34,14 @@ const DEMO_SESSIONS = [
 ];
 const useLiveData = process.env.EXPO_PUBLIC_LIVE_DATA !== 'false';
 
-function SessionMarkerIcon({ sport, selected }) {
+function SessionMarkerIcon({ sport, selected, count }) {
   const config = getSportConfig(sport);
   return (
     <View style={[styles.markerOuter, selected && { borderColor: config.color, borderWidth: 3 }]}>
       <View style={[styles.markerInner, { backgroundColor: config.color }]}>
-        <MaterialCommunityIcons name={config.icon} size={20} color={colors.card} />
+        {count > 1
+          ? <Text style={styles.markerCount}>{count}</Text>
+          : <MaterialCommunityIcons name={config.icon} size={20} color={colors.card} />}
       </View>
     </View>
   );
@@ -48,16 +51,25 @@ function hasCoordinates(session) {
   return Number.isFinite(session?.locationPoint?.coordinates?.[0]) && Number.isFinite(session?.locationPoint?.coordinates?.[1]);
 }
 
-const RECORD_SESSION_OPEN = 'mutation($sessionId:ID!){recordSessionOpen(sessionId:$sessionId)}';
-
 export default function MapScreen({ navigation, filter }) {
-  const [region, setRegion] = useState(DEFAULT_REGION);
+  const mapRef = useRef(null);
+  const movedMapRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [viewportTooBroad, setViewportTooBroad] = useState(false);
-  const [sessions, setSessions] = useState(DEMO_SESSIONS);
-  const [selectedSessionId, setSelectedSessionId] = useState(null);
+  const [sessions, setSessions] = useState(useLiveData ? [] : DEMO_SESSIONS);
+  const [selection, setSelection] = useState(null);
+  const groups = useMemo(() => groupSessionsByMapPoint(sessions), [sessions]);
+  const selectedGroup = groups.find(({ key }) => key === selection?.key);
+  const selectedIndex = Math.max(0, selectedGroup?.sessions.findIndex(({ id }) => id === selection?.id) ?? 0);
+  const selectedSession = selectedGroup?.sessions[selectedIndex];
+
+  function cycleSession(step) {
+    const count = selectedGroup.sessions.length;
+    const next = selectedGroup.sessions[(selectedIndex + step + count) % count];
+    setSelection({ key: selectedGroup.key, id: next.id });
+  }
   const regionRef = useRef(DEFAULT_REGION);
   const locationReadyRef = useRef(false);
   const activeBoundsRef = useRef(null);
@@ -72,8 +84,10 @@ export default function MapScreen({ navigation, filter }) {
       const nextRegion = location
         ? { ...DEFAULT_REGION, latitude: location.latitude, longitude: location.longitude }
         : DEFAULT_REGION;
-      regionRef.current = nextRegion;
-      setRegion(nextRegion);
+      if (location && !movedMapRef.current) {
+        regionRef.current = nextRegion;
+        mapRef.current?.animateToRegion(nextRegion, 250);
+      }
       locationReadyRef.current = true;
       setLoading(false);
     }
@@ -114,7 +128,6 @@ export default function MapScreen({ navigation, filter }) {
         setSessions([]);
         setViewportTooBroad(true);
       } else {
-        setSessions([]);
         setSearchError(error.message || 'Could not load sessions for this map area.');
         logger.error('Could not load map sessions:', error);
       }
@@ -164,7 +177,6 @@ export default function MapScreen({ navigation, filter }) {
 
   const onRegionChangeComplete = useCallback((nextRegion) => {
     regionRef.current = nextRegion;
-    setRegion(nextRegion);
     if (locationReadyRef.current) scheduleViewportSearch(nextRegion);
   }, [scheduleViewportSearch]);
 
@@ -175,53 +187,73 @@ export default function MapScreen({ navigation, filter }) {
     <View style={styles.container}>
       <MapView
         style={styles.map}
-        region={region}
+        ref={mapRef}
+        initialRegion={DEFAULT_REGION}
+        onPanDrag={() => { movedMapRef.current = true; }}
+        onPress={(event) => {
+          if (event.nativeEvent.action !== 'marker-press') setSelection(null);
+        }}
         onRegionChangeComplete={onRegionChangeComplete}
         provider={Platform.OS === 'ios' && useGoogleMaps ? PROVIDER_GOOGLE : undefined}
         showsUserLocation
         showsMyLocationButton
       >
-        {sessions.map((session) => (
-          <Marker
-            key={session.id}
-            coordinate={session}
-            anchor={{ x: 0.5, y: 0.5 }}
-            title={session.sport}
-            description={`${formatSessionTime(session.startsAt)} · ${session.location}`}
-            accessibilityLabel={`${session.sport} session at ${session.location}`}
-            onPress={() => setSelectedSessionId(session.id)}
-          >
-            <SessionMarkerIcon sport={session.sport} selected={session.id === selectedSessionId} />
-            <Callout
-              tooltip
-              onPress={() => {
-                // Best-effort feedback contains no raw map click or location
-                // trail; the backend authorizes visibility before recording it.
-                graphql(RECORD_SESSION_OPEN, { sessionId: session.id }).catch(() => {});
-                navigation?.navigate('SessionDetails', { sessionId: session.id });
+        {groups.map((group) => {
+          const first = group.sessions[0];
+          const count = group.sessions.length;
+          return (
+            <Marker
+              key={group.key}
+              coordinate={group.coordinate}
+              anchor={{ x: 0.5, y: 0.5 }}
+              accessibilityLabel={count > 1 ? `${count} sessions at ${first.location}` : `${first.sport} at ${first.location}`}
+              onPress={(event) => {
+                event.stopPropagation();
+                setSelection({ key: group.key, id: first.id });
               }}
-              accessibilityLabel={`Open ${session.sport} session details`}
             >
-              <View style={styles.calloutCard}>
-                <Text style={styles.calloutSport}>{session.sport}</Text>
-                <Text style={styles.calloutDetail}>{formatSessionTime(session.startsAt)}</Text>
-                <Text style={styles.calloutDetail}>{session.location}</Text>
-                {session.venueDetail ? <Text style={styles.calloutDetail}>Meet at: {session.venueDetail}</Text> : null}
-                {session.maxParticipants ? (
-                  <Text style={styles.calloutDetail}>{playersLabel(session)} • {skillLabel(session)}</Text>
-                ) : null}
-                <Text style={styles.calloutAction}>Tap for session details</Text>
-              </View>
-            </Callout>
-          </Marker>
-        ))}
+              <SessionMarkerIcon sport={first.sport} count={count} selected={group.key === selection?.key} />
+            </Marker>
+          );
+        })}
       </MapView>
-      {(loading || searching || searchError || viewportTooBroad) && <View style={styles.status} accessibilityLiveRegion="polite">
-        {(loading || searching) && <ActivityIndicator />}
-        <Text style={viewportTooBroad ? styles.statusWarning : searchError ? styles.statusError : undefined}>
-          {loading ? 'Finding your location' : searching ? 'Searching this area' : viewportTooBroad ? 'Zoom in to search this area.' : searchError}
-        </Text>
-      </View>}
+      {(loading || searching || searchError || viewportTooBroad) && (
+        <View pointerEvents="none" style={styles.status} accessibilityLiveRegion="polite">
+          {(loading || searching) && <ActivityIndicator size="small" color={colors.purple} />}
+          <Text style={searchError ? styles.statusError : styles.statusText}>
+            {loading ? 'Finding your location' : viewportTooBroad ? 'Zoom in to see sessions' : searchError || 'Updating sessions'}
+          </Text>
+        </View>
+      )}
+      {selectedSession && (
+        <View style={styles.sessionCard}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.sessionSport}>{selectedSession.sport}</Text>
+            <Pressable onPress={() => setSelection(null)} accessibilityRole="button" accessibilityLabel="Close sessions" hitSlop={8}>
+              <MaterialCommunityIcons name="close" size={24} color={colors.ink} />
+            </Pressable>
+          </View>
+          <Text style={styles.sessionDetail}>{formatSessionTime(selectedSession.startsAt)} · {selectedSession.location}</Text>
+          {selectedSession.venueDetail ? <Text style={styles.sessionDetail}>Meet at: {selectedSession.venueDetail}</Text> : null}
+          {selectedSession.maxParticipants ? <Text style={styles.sessionDetail}>{playersLabel(selectedSession)} · {skillLabel(selectedSession)}</Text> : null}
+          <View style={styles.cardFooter}>
+            {selectedGroup.sessions.length > 1 ? (
+              <View style={styles.pagination}>
+                <Pressable onPress={() => cycleSession(-1)} accessibilityRole="button" accessibilityLabel="Previous session" hitSlop={5}>
+                  <MaterialCommunityIcons name="chevron-left" size={24} color={colors.purple} />
+                </Pressable>
+                <Text style={styles.sessionDetail} accessibilityLiveRegion="polite">{selectedIndex + 1} of {selectedGroup.sessions.length}</Text>
+                <Pressable onPress={() => cycleSession(1)} accessibilityRole="button" accessibilityLabel="Next session" hitSlop={5}>
+                  <MaterialCommunityIcons name="chevron-right" size={24} color={colors.purple} />
+                </Pressable>
+              </View>
+            ) : <View />}
+            <Pressable onPress={() => navigation?.navigate('SessionDetails', { sessionId: selectedSession.id })} accessibilityRole="button" style={styles.detailsButton}>
+              <Text style={styles.detailsLabel}>View session</Text>
+            </Pressable>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -229,8 +261,8 @@ export default function MapScreen({ navigation, filter }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   map: { flex: 1 },
-  status: { position: 'absolute', top: 58, alignSelf: 'center', flexDirection: 'row', gap: 8, backgroundColor: '#fff', padding: 10, borderRadius: 8 },
-  statusWarning: { color: '#9a3412', fontWeight: '700' },
+  status: { position: 'absolute', top: 54, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
+  statusText: { color: colors.ink, fontWeight: '600' },
   statusError: { color: '#b91c1c', fontWeight: '700' },
   markerOuter: {
     width: 40,
@@ -248,8 +280,13 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   markerInner: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  calloutCard: { width: 220, backgroundColor: '#fff', borderRadius: 12, padding: 14, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 6, elevation: 4 },
-  calloutSport: { color: '#1f2937', fontSize: 17, fontWeight: '700', marginBottom: 6 },
-  calloutDetail: { color: '#4b5563', fontSize: 14, lineHeight: 20 },
-  calloutAction: { color: '#5856d6', fontSize: 13, fontWeight: '600', marginTop: 10 },
+  markerCount: { color: colors.card, fontWeight: '800', fontSize: 13 },
+  sessionCard: { position: 'absolute', bottom: 18, left: 16, right: 16, gap: 6, backgroundColor: colors.card, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: colors.line },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
+  pagination: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sessionSport: { color: colors.ink, fontSize: 18, fontWeight: '800' },
+  sessionDetail: { color: colors.text, fontSize: 13 },
+  detailsButton: { backgroundColor: colors.purple, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12 },
+  detailsLabel: { color: colors.card, fontWeight: '700' },
 });

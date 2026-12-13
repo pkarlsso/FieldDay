@@ -21,8 +21,8 @@ const DISCOVERY_QUERY = `
 `;
 
 const RECOMMENDATIONS_QUERY = `
-  query Recommendations($origin: LocationPointInput, $maxDistanceMiles: Float, $limit: Int) {
-    recommendedSessions(origin: $origin, maxDistanceMiles: $maxDistanceMiles, limit: $limit) {
+  query Recommendations($origin: LocationPointInput, $maxDistanceMiles: Float, $limit: Int, $timeZone: String) {
+    recommendedSessions(origin: $origin, maxDistanceMiles: $maxDistanceMiles, limit: $limit, timeZone: $timeZone) {
       score reasons
       session {
         id sport startsAt endsAt location skillLevel skillRange distanceMiles
@@ -55,6 +55,7 @@ export async function loadRecommendedSessions({ origin, maxDistanceMiles = 50, l
     origin: origin || undefined,
     maxDistanceMiles,
     limit,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
   return data.recommendedSessions || [];
 }

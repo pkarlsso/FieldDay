@@ -26,7 +26,6 @@ import {
   bestEffort as bestEffortGorse,
   gorseConfig,
   gorseId,
-  hasGorseJoins,
   recommendedSessionIds,
   recordJoin as recordGorseJoin,
   removeJoin as removeGorseJoin,
@@ -1091,23 +1090,22 @@ const resolvers = {
 
     recommendedSessions: async (_, options, context) => {
       const authenticatedUser = requireUser(context);
-      const user = await User.findById(authenticatedUser._id).select('sports sportSkills skillLevel friends universityEmailVerified studentVerificationStatus');
+      const user = await User.findById(authenticatedUser._id).select('sports sportSkills skillLevel friends universityEmailVerified studentVerificationStatus availability recentOpenedSports');
       if (!user) throw new GraphQLError('You must be signed in to do that.', { extensions: { code: 'UNAUTHENTICATED' } });
-      const { origin, maxDistanceMiles, limit } = validateRecommendationOptions(options);
+      const { origin, maxDistanceMiles, limit, timeZone } = validateRecommendationOptions(options);
       const candidates = await Session.find(recommendationQuery(user, origin, maxDistanceMiles))
         .populate('participants')
         .populate('host')
         .limit(300);
       // Score every eligible candidate so Gorse picks outside the fallback top
       // results still get accurate distances and explanations.
-      const scored = recommendSessions(candidates, user, origin, candidates.length);
+      const scored = recommendSessions(candidates, user, origin, candidates.length, timeZone);
       const baseline = scored.slice(0, limit);
       if (candidates.length === 0) return baseline;
       try {
         const config = gorseConfig();
         if (!config) return baseline;
         await syncRecommendationsForUser(user, candidates);
-        if (!await hasGorseJoins(user)) return baseline;
         const rankedIds = await recommendedSessionIds(user, 300);
         if (!rankedIds?.length) return baseline;
         const byGorseId = new Map(candidates.map((session) => [
@@ -1117,9 +1115,11 @@ const resolvers = {
         const selected = rankedIds.map((id) => byGorseId.get(id)).filter(Boolean);
         const ranked = explainGorseSessions(selected, scored, user, limit);
         if (ranked.length) {
-          await recordRecommendationReads(user, ranked.map(({ session }) => session));
+          bestEffortGorse(() => recordRecommendationReads(user, ranked.map(({ session }) => session)));
         }
-        return ranked.length ? ranked : baseline;
+        const rankedSessionIds = new Set(ranked.map(({ session }) => String(session._id)));
+        const backfill = scored.filter(({ session }) => !rankedSessionIds.has(String(session._id)));
+        return [...ranked, ...backfill].slice(0, limit);
       } catch (error) {
         logger.warn(`Gorse recommendations unavailable; using profile ranking: ${error.message}`);
         return baseline;
@@ -1239,6 +1239,11 @@ const resolvers = {
     recordSessionOpen: async (_, { sessionId }, context) => {
       const user = requireUser(context);
       const session = await findVisibleSession(sessionId, user);
+      if (session.sport) {
+        await User.updateOne({ _id: user._id }, {
+          $push: { recentOpenedSports: { $each: [session.sport], $slice: -20 } },
+        });
+      }
       bestEffortGorse(() => recordGorseSessionOpen(user, session));
       return true;
     },

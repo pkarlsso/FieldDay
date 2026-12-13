@@ -419,7 +419,7 @@ const typeDefs = `#graphql
     # Only returns sessions the caller is allowed to see.
     getSessions(status: String, filter: SessionDiscoveryFilterInput): [Session]
     # Ranked upcoming sessions based on the signed-in user's profile and location.
-    recommendedSessions(origin: LocationPointInput, maxDistanceMiles: Float = 50, limit: Int = 10): [RecommendedSession!]!
+    recommendedSessions(origin: LocationPointInput, maxDistanceMiles: Float = 50, limit: Int = 10, timeZone: String): [RecommendedSession!]!
     # Ended sessions the signed-in user still has to rate.
     getCompletedSessions: [Session]
     getMySessions: MySessions!

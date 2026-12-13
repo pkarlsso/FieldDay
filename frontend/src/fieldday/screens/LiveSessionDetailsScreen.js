@@ -20,6 +20,7 @@ const QUERY = `query($id:ID!){ getSession(id:$id){
 } }`;
 const JOIN = `mutation($sessionId:ID!){joinSession(sessionId:$sessionId){id participants{id name}}}`;
 const LEAVE = `mutation($sessionId:ID!){leaveSession(sessionId:$sessionId){id participants{id name}}}`;
+const RECORD_OPEN = 'mutation($id:ID!){recordSessionOpen(sessionId:$id)}';
 const CANCEL = `mutation($sessionId:ID!){cancelSession(sessionId:$sessionId){id status}}`;
 
 const statusBadges = {
@@ -63,6 +64,13 @@ export default function LiveSessionDetailsScreen({ route, navigation }) {
   useSessionUpdates(useCallback((events) => {
     if (affectsSessions(events, [sessionId])) load();
   }, [load, sessionId]));
+
+  const viewedSessionId = session?.id === sessionId ? session.id : null;
+  useEffect(() => {
+    if (viewedSessionId && CURRENT_USER_ID) {
+      graphql(RECORD_OPEN, { id: viewedSessionId }).catch(() => {});
+    }
+  }, [viewedSessionId]);
 
   const me = useCurrentUser();
   const [blockedUntil, setBlockedUntil] = useState(null);

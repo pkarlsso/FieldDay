@@ -60,7 +60,7 @@ test('Gorse records use pseudonymous IDs and omit account and location data', ()
   assert.ok(!('locationPoint' in item));
 });
 
-test('new users use the profile fallback until they have a join signal', async () => {
+test('Gorse join history reports whether a user has a join signal', async () => {
   const previousUrl = process.env.GORSE_BASE_URL;
   const previousSecret = process.env.GORSE_ID_SECRET;
   process.env.GORSE_BASE_URL = 'http://127.0.0.1:8088';
@@ -136,4 +136,20 @@ test('Gorse ranks candidates once and FieldDay accepts any preferred sport', asy
   await recommendedSessionIds(noSports);
   assert.deepEqual(new URL(fetchMock.mock.calls[2].arguments[0]).searchParams.getAll('category'), []);
   assert.deepEqual(explainGorseSessions(sessions, scored, noSports, 3).map(({ session }) => session._id), ['0', '1', '2']);
+});
+
+test('recommendations use weekly availability in the requested time zone and recent session opens', () => {
+  const user = {
+    availability: [{ day: 'MON', periods: ['EVENING'] }],
+    recentOpenedSports: [' running '],
+  };
+  const session = { _id: 'run', sport: 'Running', startsAt: '2026-12-15T00:00:00Z', maxParticipants: 8 };
+  const [east] = recommendSessions([session], user, null, 1, 'America/Indiana/Indianapolis');
+  const [utc] = recommendSessions([session], user, null, 1, 'UTC');
+  assert.deepEqual(east.reasons.slice(0, 2), [
+    'Similar to sessions you opened', 'Fits your weekly availability',
+  ]);
+  assert.equal(utc.reasons.includes('Fits your weekly availability'), false);
+  assert.ok(Math.abs(east.score - utc.score - 20) < 0.001);
+  assert.throws(() => validateRecommendationOptions({ timeZone: 'Invalid/Zone' }), /time zone/);
 });
