@@ -36,7 +36,18 @@ function distanceMiles(session, origin) {
   return EARTH_RADIUS_MILES * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function scoreSession(session, user, origin) {
+function matchesAvailability(session, availability, formatter) {
+  if (!formatter || !availability?.length) return false;
+  const starts = new Date(session.startsAt);
+  if (!Number.isFinite(starts.getTime())) return false;
+  const parts = formatter.formatToParts(starts);
+  const day = parts.find((part) => part.type === 'weekday')?.value.toUpperCase();
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value);
+  const period = hour < 12 ? 'MORNING' : hour < 17 ? 'AFTERNOON' : 'EVENING';
+  return availability.some((entry) => entry.day === day && entry.periods.includes(period));
+}
+
+function scoreSession(session, user, origin, formatter, openedSports) {
   let score = 0;
   const reasons = [];
   const sportSkills = userSportSkills(user);
@@ -48,7 +59,7 @@ function scoreSession(session, user, origin) {
   // match, so local sessions of all sports rank by distance, open spots and
   // start time alone.
   if (sportSkills.length === 0) {
-    reasons.push('Any sport: you haven\'t picked sports yet');
+    reasons.push("Any sport: you haven't picked sports yet");
   } else if (preference) {
     score += 40;
     reasons.push('Matches a sport you play');
@@ -58,6 +69,15 @@ function scoreSession(session, user, origin) {
       score += 25;
       reasons.push('Fits your skill level');
     }
+  }
+
+  if (matchesAvailability(session, user.availability, formatter)) {
+    score += 20;
+    reasons.unshift('Fits your weekly availability');
+  }
+  if (openedSports.has(normalizedSport(session.sport))) {
+    score += 15;
+    reasons.unshift('Similar to sessions you opened');
   }
 
   const distance = distanceMiles(session, origin);
@@ -84,11 +104,15 @@ function scoreSession(session, user, origin) {
   };
 }
 
-function recommendSessions(sessions, user, origin, limit) {
+function recommendSessions(sessions, user, origin, limit, timeZone) {
+  const formatter = timeZone && new Intl.DateTimeFormat('en-US', {
+    timeZone, weekday: 'short', hour: 'numeric', hourCycle: 'h23',
+  });
+  const openedSports = new Set((user.recentOpenedSports || []).map(normalizedSport).filter(Boolean));
   return sessions
     .map((session) => {
       session._distanceMiles = distanceMiles(session, origin);
-      return scoreSession(session, user, origin);
+      return scoreSession(session, user, origin, formatter, openedSports);
     })
     .sort((a, b) => b.score - a.score || new Date(a.session.startsAt) - new Date(b.session.startsAt))
     .slice(0, limit);
@@ -107,7 +131,15 @@ function explainGorseSessions(sessions, scored, user, limit) {
   });
 }
 
-function validateRecommendationOptions({ origin, maxDistanceMiles = 50, limit = 10 }) {
+function validateRecommendationOptions({ origin, maxDistanceMiles = 50, limit = 10, timeZone }) {
+  if (timeZone !== undefined && timeZone !== null) {
+    if (typeof timeZone !== 'string' || timeZone.length > 80) throw new Error('Invalid recommendation time zone');
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone });
+    } catch {
+      throw new Error('Invalid recommendation time zone');
+    }
+  }
   if (!Number.isFinite(maxDistanceMiles) || maxDistanceMiles < 1 || maxDistanceMiles > 250) {
     throw new Error('maxDistanceMiles must be between 1 and 250');
   }
@@ -120,7 +152,7 @@ function validateRecommendationOptions({ origin, maxDistanceMiles = 50, limit = 
   )) {
     throw new Error('origin coordinates are out of range');
   }
-  return { origin, maxDistanceMiles, limit };
+  return { origin, maxDistanceMiles, limit, timeZone };
 }
 
 function recommendationQuery(user, origin, maxDistanceMiles, now = new Date()) {

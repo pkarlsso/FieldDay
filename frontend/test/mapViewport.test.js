@@ -1,8 +1,9 @@
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
 	isOversizedViewportError,
 	MAP_VIEWPORT_SEARCH_DEBOUNCE_MS,
+	groupSessionsByMapPoint,
 	regionToViewportBounds,
 	viewportSearchFilter,
 } from '../src/fieldday/mapViewport.js';
@@ -68,6 +69,18 @@ describe('map viewport search', () => {
 		assert.equal(isOversizedViewportError(new Error('viewportBounds diagonal must not exceed 100 miles')), true);
 		assert.equal(isOversizedViewportError(new Error('viewportBounds longitude span must not exceed 180 degrees')), true);
 		assert.equal(isOversizedViewportError(new Error('network unavailable')), false);
-		assert.equal(MAP_VIEWPORT_SEARCH_DEBOUNCE_MS, 400);
+		assert.equal(MAP_VIEWPORT_SEARCH_DEBOUNCE_MS, 220);
 	});
+});
+
+test('shares a marker for co-located sessions and keeps nearby courts separate', () => {
+  const base = { latitude: 40.4237, longitude: -86.9212 };
+  const groups = groupSessionsByMapPoint([
+    { ...base, id: 'later', startsAt: '2027-01-01T18:00:00Z' },
+    { ...base, id: 'earlier', startsAt: '2027-01-01T17:00:00Z' },
+    { ...base, longitude: -86.9215, id: 'next-court', startsAt: '2027-01-01T16:00:00Z' },
+  ]);
+  assert.deepEqual(groups.map((group) => group.sessions.map(({ id }) => id)), [
+    ['earlier', 'later'], ['next-court'],
+  ]);
 });

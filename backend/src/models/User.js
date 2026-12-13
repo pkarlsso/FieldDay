@@ -26,6 +26,8 @@ const userSchema = new mongoose.Schema({
     day: { type: String, enum: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'], required: true },
     periods: [{ type: String, enum: ['MORNING', 'AFTERNOON', 'EVENING'] }]
   }],
+  // Private, bounded history for recommendation explanations. No locations or session IDs.
+  recentOpenedSports: { type: [String], default: [] },
   socialRating: { type: Number, default: 0, min: 0, max: 5 },
   totalRatings: { type: Number, default: 0 },
   ratingSum: { type: Number, default: 0 },
